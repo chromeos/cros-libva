@@ -27,6 +27,7 @@ rust_defaults_cros_libva_protected_content {
 
 rust_binary_host {
     name: "cros_libva_bindgen_build",
+    host_cross_supported: false,
     srcs: [
         "build.rs",
         "//external/rust/cros-libva/lib:cros_libva_bindgen_build_lib_src",
@@ -40,12 +41,6 @@ rust_binary_host {
     clippy_lints: "android",
 
     vendor: true,
-    enabled: false,
-    arch: {
-        x86_64: {
-            enabled: true,
-        },
-    },
 }
 
 rust_bindgen {
