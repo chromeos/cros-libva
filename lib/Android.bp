@@ -48,7 +48,8 @@ rust_library {
         "libva_1_16_or_higher",
     ],
 
-    vendor: true,
+    vendor_available: true,
+    product_available: true,
     enabled: false,
     arch: {
         x86_64: {
