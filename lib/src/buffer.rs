@@ -39,6 +39,7 @@ use crate::VaError;
 pub struct Buffer {
     context: Rc<Context>,
     id: bindings::VABufferID,
+    type_: bindings::VABufferType::Type,
 }
 
 impl Buffer {
@@ -315,6 +316,8 @@ impl Buffer {
             ),
         };
 
+        let buffer_type = type_.inner();
+
         // Safe because `self` represents a valid `VAContext`. `ptr` and `size` are also ensured to
         // be correct, as `ptr` is just a cast to `*c_void` from a Rust struct, and `size` is
         // computed from `std::mem::size_of_val`.
@@ -322,7 +325,7 @@ impl Buffer {
             va_check!(bindings::vaCreateBuffer(
                 context.display().handle(),
                 context.id(),
-                type_.inner(),
+                buffer_type,
                 size as u32,
                 nb_elements as u32,
                 ptr,
@@ -330,10 +333,7 @@ impl Buffer {
             ))?;
         }
 
-        Ok(Self {
-            context,
-            id: buffer_id,
-        })
+        Ok(Self { context, id: buffer_id, type_: buffer_type })
     }
 
     /// Convenience function to return a `VABufferID` vector from a slice of `Buffer`s in order to
@@ -378,6 +378,7 @@ impl Buffer {
 
         let nb_elements = 1;
 
+        let buffer_type = type_.inner();
         let (ptr, size) = match type_ {
             BorrowedBufferType::SliceData(data) => {
                 (data.as_ptr() as *mut std::ffi::c_void, data.len())
@@ -396,7 +397,7 @@ impl Buffer {
             va_check!(bindings::vaCreateBuffer(
                 context.display().handle(),
                 context.id(),
-                type_.inner(),
+                buffer_type,
                 size as u32,
                 nb_elements as u32,
                 ptr,
@@ -404,10 +405,12 @@ impl Buffer {
             ))?;
         }
 
-        Ok(Self {
-            context,
-            id: buffer_id,
-        })
+        Ok(Self { context, id: buffer_id, type_: buffer_type })
+    }
+
+    /// Returns the VA buffer type of this buffer.
+    pub fn buffer_type(&self) -> bindings::VABufferType::Type {
+        self.type_
     }
 }
 

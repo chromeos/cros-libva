@@ -235,6 +235,11 @@ impl<S: PictureState, T> Picture<S, T> {
         self.inner.timestamp
     }
 
+    /// Checks if a buffer of the given `type_` is attached to this picture.
+    pub fn has_buffer(&self, type_: bindings::VABufferType::Type) -> bool {
+        self.inner.buffers.iter().any(|b| b.buffer_type() == type_)
+    }
+
     /// Returns a reference to the underlying `Surface`.
     ///
     /// If you are interested in obtaining the container of the `Surface`, use `as_ref()` instead.
