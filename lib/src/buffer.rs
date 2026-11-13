@@ -40,9 +40,77 @@ pub struct Buffer {
     context: Rc<Context>,
     id: bindings::VABufferID,
     type_: bindings::VABufferType::Type,
+    /// Size in bytes of a buffer created with [`Context::create_slice_data_buffer_with_capacity`],
+    /// `None` for every other buffer.
+    capacity: Option<usize>,
 }
 
 impl Buffer {
+    /// Creates a slice data buffer of `capacity` bytes without initial contents. This is just a
+    /// helper for [`Context::create_slice_data_buffer_with_capacity`].
+    pub(crate) fn new_slice_data_with_capacity(
+        context: Rc<Context>,
+        capacity: usize,
+    ) -> Result<Self, VaError> {
+        let mut buffer_id = 0;
+        let buffer_type = bindings::VABufferType::VASliceDataBufferType;
+
+        // Safe because `context` represents a valid `VAContext`, and passing a null data pointer
+        // asks the driver to allocate the buffer without copying anything into it.
+        unsafe {
+            va_check!(bindings::vaCreateBuffer(
+                context.display().handle(),
+                context.id(),
+                buffer_type,
+                capacity as u32,
+                1,
+                std::ptr::null_mut(),
+                &mut buffer_id,
+            ))?;
+        }
+
+        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: Some(capacity) })
+    }
+
+    /// Returns the size in bytes of a buffer created with
+    /// [`Context::create_slice_data_buffer_with_capacity`], and `None` for every other buffer.
+    pub fn capacity(&self) -> Option<usize> {
+        self.capacity
+    }
+
+    /// Copies `data` to the start of a buffer created with
+    /// [`Context::create_slice_data_buffer_with_capacity`], so that the same buffer can be
+    /// submitted again without a `vaCreateBuffer` call per frame. Bytes past `data.len()` keep
+    /// their previous contents.
+    ///
+    /// Fails if `data` does not fit in the buffer, or if the buffer was not created with
+    /// [`Context::create_slice_data_buffer_with_capacity`].
+    pub fn write_slice_data(&mut self, data: &[u8]) -> Result<(), VaError> {
+        if !self.capacity.is_some_and(|capacity| data.len() <= capacity) {
+            // The constant is non-zero, so the conversion cannot fail.
+            return Err(VaError::non_va_func(
+                std::num::NonZeroI32::new(bindings::VA_STATUS_ERROR_INVALID_PARAMETER as i32)
+                    .unwrap(),
+            ));
+        }
+
+        let mut addr = std::ptr::null_mut();
+
+        // Safe because `self` represents a valid buffer and `addr` is a valid out pointer.
+        unsafe {
+            va_check!(bindings::vaMapBuffer(self.context.display().handle(), self.id, &mut addr))?;
+        }
+
+        // Safe because the mapping is as long as the buffer's capacity, which is at least
+        // `data.len()`, and it cannot overlap the borrowed `data`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), addr as *mut u8, data.len());
+        }
+
+        // Safe because `self` represents a valid, currently mapped buffer.
+        unsafe { va_check!(bindings::vaUnmapBuffer(self.context.display().handle(), self.id)) }
+    }
+
     /// Creates a new buffer by wrapping a `vaCreateBuffer` call. This is just a helper for
     /// [`Context::create_buffer`].
     pub(crate) fn new(context: Rc<Context>, mut type_: BufferType) -> Result<Self, VaError> {
@@ -333,7 +401,7 @@ impl Buffer {
             ))?;
         }
 
-        Ok(Self { context, id: buffer_id, type_: buffer_type })
+        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: None })
     }
 
     /// Convenience function to return a `VABufferID` vector from a slice of `Buffer`s in order to
@@ -405,7 +473,7 @@ impl Buffer {
             ))?;
         }
 
-        Ok(Self { context, id: buffer_id, type_: buffer_type })
+        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: None })
     }
 
     /// Returns the VA buffer type of this buffer.

@@ -240,6 +240,13 @@ impl<S: PictureState, T> Picture<S, T> {
         self.inner.buffers.iter().any(|b| b.buffer_type() == type_)
     }
 
+    /// Removes and returns the buffers attached to this picture, in the order they were added,
+    /// instead of destroying them along with the picture. Useful to reuse a buffer for the next
+    /// picture once this one has been synced.
+    pub fn take_buffers(&mut self) -> Vec<Buffer> {
+        std::mem::take(&mut self.inner.buffers)
+    }
+
     /// Returns a reference to the underlying `Surface`.
     ///
     /// If you are interested in obtaining the container of the `Surface`, use `as_ref()` instead.
