@@ -91,6 +91,15 @@ impl Context {
         Buffer::new_borrowed(Rc::clone(self), type_)
     }
 
+    /// Create a slice data buffer of `capacity` bytes that can be refilled with
+    /// [`Buffer::write_slice_data`] and reused across pictures.
+    pub fn create_slice_data_buffer_with_capacity(
+        self: &Rc<Self>,
+        capacity: usize,
+    ) -> Result<Buffer, VaError> {
+        Buffer::new_slice_data_with_capacity(Rc::clone(self), capacity)
+    }
+
     /// Create a new buffer of type `type_`.
     pub fn create_enc_coded(self: &Rc<Self>, size: usize) -> Result<EncCodedBuffer, VaError> {
         EncCodedBuffer::new(Rc::clone(self), size)
