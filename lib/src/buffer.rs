@@ -818,13 +818,21 @@ impl<'p> MappedCodedBuffer<'p> {
         Ok(Self { segments, buffer })
     }
 
-    /// Returns the iterator over segments
-    pub fn iter(&self) -> impl Iterator<Item = &MappedCodedSegment<'p>> {
+    /// Returns an iterator over the segments.
+    ///
+    /// The returned iterator and the yielded `&[u8]` slices are bound to the lifetime of `&self`
+    /// to ensure they do not outlive this `MappedCodedBuffer` (which unmaps the underlying memory
+    /// when dropped).
+    pub fn iter<'a>(&'a self) -> impl Iterator<Item = &'a MappedCodedSegment<'a>> {
         self.segments.iter()
     }
 
-    /// Returns the segments of mapped coded buffers.
-    pub fn segments(&self) -> &Vec<MappedCodedSegment<'p>> {
+    /// Returns the mapped coded segments.
+    ///
+    /// The returned reference and the underlying `&[u8]` buffers inside the segments are bound to
+    /// the lifetime of `&self` to ensure they do not outlive this `MappedCodedBuffer` (which
+    /// unmaps the underlying memory when dropped).
+    pub fn segments<'a>(&'a self) -> &'a Vec<MappedCodedSegment<'a>> {
         &self.segments
     }
 }
