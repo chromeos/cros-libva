@@ -383,7 +383,11 @@ impl AV1QMatrixFields {
 }
 
 /// A wrapper over `VADecPictureParameterBufferAV1` FFI type
-pub struct PictureParameterBufferAV1(Box<bindings::VADecPictureParameterBufferAV1>);
+pub struct PictureParameterBufferAV1 {
+    inner: Box<bindings::VADecPictureParameterBufferAV1>,
+    // Backing storage for `inner.anchor_frames_list`; must outlive `inner`.
+    _anchor_frames: Vec<bindings::VASurfaceID>,
+}
 
 impl PictureParameterBufferAV1 {
     /// Creates the wrapper
@@ -445,7 +449,11 @@ impl PictureParameterBufferAV1 {
         let mode_control_fields = mode_control_fields.0;
 
         let anchor_frames_num = anchor_frames_list.len() as u8;
-        let anchor_frames_list = anchor_frames_list.as_mut_ptr();
+        let anchor_frames_ptr = if anchor_frames_list.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            anchor_frames_list.as_mut_ptr()
+        };
 
         let film_grain_info = film_grain_info.0;
         let loop_restoration_fields = loop_restoration_fields.0;
@@ -453,7 +461,7 @@ impl PictureParameterBufferAV1 {
         // Will not panic, as the arrays are the same size.
         let wm = wm.iter().map(|wm| wm.0).collect::<Vec<_>>().try_into().unwrap();
 
-        Self(Box::new(bindings::VADecPictureParameterBufferAV1 {
+        let inner = Box::new(bindings::VADecPictureParameterBufferAV1 {
             profile,
             order_hint_bits_minus_1,
             bit_depth_idx,
@@ -462,7 +470,7 @@ impl PictureParameterBufferAV1 {
             current_frame,
             current_display_picture,
             anchor_frames_num,
-            anchor_frames_list,
+            anchor_frames_list: anchor_frames_ptr,
             frame_width_minus1,
             frame_height_minus1,
             output_frame_width_in_tiles_minus_1,
@@ -503,11 +511,13 @@ impl PictureParameterBufferAV1 {
             loop_restoration_fields,
             wm,
             va_reserved: Default::default(),
-        }))
+        });
+
+        Self { inner, _anchor_frames: anchor_frames_list }
     }
 
     pub(crate) fn inner_mut(&mut self) -> &mut bindings::VADecPictureParameterBufferAV1 {
-        self.0.as_mut()
+        self.inner.as_mut()
     }
 }
 
