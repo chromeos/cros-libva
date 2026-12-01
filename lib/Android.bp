@@ -31,7 +31,7 @@ rust_library {
     cargo_env_compat: true,
     cargo_pkg_version: "0.0.8",
     crate_root: "src/lib.rs",
-    edition: "2021",
+    edition: "2024",
     defaults: ["cros_libva_protected_content_rust_library_defaults"],
     rustlibs: [
         "liblog_rust",

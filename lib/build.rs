@@ -23,25 +23,16 @@ const WRAPPER_PATH: &str = "libva-wrapper.h";
 // Return VA_MAJOR_VERSION and VA_MINOR_VERSION from va_version.h.
 fn get_va_version(va_h_path: &str) -> (u32, u32) {
     let va_version_h_path = Path::new(va_h_path).join("va/va_version.h");
-    assert!(
-        va_version_h_path.exists(),
-        "{} doesn't exist",
-        va_version_h_path.display()
-    );
+    assert!(va_version_h_path.exists(), "{} doesn't exist", va_version_h_path.display());
     let header_content = read_to_string(va_version_h_path).unwrap();
     let lines = header_content.lines();
 
-    const VERSION_REGEX_STRINGS: [&str; 2] = [
-        r"#define VA_MAJOR_VERSION\s*[0-9]+",
-        r"#define VA_MINOR_VERSION\s*[0-9]+",
-    ];
+    const VERSION_REGEX_STRINGS: [&str; 2] =
+        [r"#define VA_MAJOR_VERSION\s*[0-9]+", r"#define VA_MINOR_VERSION\s*[0-9]+"];
     let mut numbers: [u32; 2] = [0; 2];
     for i in 0..2 {
         let re = Regex::new(VERSION_REGEX_STRINGS[i]).unwrap();
-        let match_line = lines
-            .clone()
-            .filter(|&s| re.is_match(s))
-            .collect::<Vec<_>>();
+        let match_line = lines.clone().filter(|&s| re.is_match(s)).collect::<Vec<_>>();
         assert_eq!(
             match_line.len(),
             1,
@@ -49,11 +40,7 @@ fn get_va_version(va_h_path: &str) -> (u32, u32) {
             VERSION_REGEX_STRINGS[i],
             match_line
         );
-        let number_str = Regex::new(r"[0-9]+")
-            .unwrap()
-            .find(match_line[0])
-            .unwrap()
-            .as_str();
+        let number_str = Regex::new(r"[0-9]+").unwrap().find(match_line[0]).unwrap().as_str();
         numbers[i] = number_str.parse::<u32>().unwrap();
     }
 
@@ -87,11 +74,7 @@ fn main() {
     let va_lib_path = env::var(CROS_LIBVA_LIB_PATH_ENV).unwrap_or_default();
     // Check the path exists.
     if !va_h_path.is_empty() {
-        assert!(
-            Path::new(&va_h_path).exists(),
-            "{} doesn't exist",
-            va_h_path
-        );
+        assert!(Path::new(&va_h_path).exists(), "{} doesn't exist", va_h_path);
     }
 
     let (major, minor) = get_va_version(&va_h_path);
@@ -120,11 +103,7 @@ fn main() {
     }
 
     if !va_lib_path.is_empty() {
-        assert!(
-            Path::new(&va_lib_path).exists(),
-            "{} doesn't exist",
-            va_lib_path
-        );
+        assert!(Path::new(&va_lib_path).exists(), "{} doesn't exist", va_lib_path);
         println!("cargo:rustc-link-arg=-Wl,-rpath={}", va_lib_path);
     }
 
@@ -147,13 +126,9 @@ fn main() {
         }
     }
 
-    let bindings = bindings_builder
-        .generate()
-        .expect("unable to generate bindings");
+    let bindings = bindings_builder.generate().expect("unable to generate bindings");
 
     let out_path = PathBuf::from(env::var("OUT_DIR").expect("`OUT_DIR` is not set"));
 
-    bindings
-        .write_to_file(out_path.join("bindings.rs"))
-        .expect("Couldn't write bindings!");
+    bindings.write_to_file(out_path.join("bindings.rs")).expect("Couldn't write bindings!");
 }

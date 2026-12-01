@@ -451,12 +451,7 @@ impl PictureParameterBufferAV1 {
         let loop_restoration_fields = loop_restoration_fields.0;
 
         // Will not panic, as the arrays are the same size.
-        let wm = wm
-            .iter()
-            .map(|wm| wm.0)
-            .collect::<Vec<_>>()
-            .try_into()
-            .unwrap();
+        let wm = wm.iter().map(|wm| wm.0).collect::<Vec<_>>().try_into().unwrap();
 
         Self(Box::new(bindings::VADecPictureParameterBufferAV1 {
             profile,

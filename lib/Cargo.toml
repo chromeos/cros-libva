@@ -5,7 +5,7 @@ license = "BSD-3-Clause"
 description = "Safe bindings over libva"
 repository = "https://github.com/chromeos/cros-libva"
 authors = ["The Chromium OS Authors"]
-edition = "2021"
+edition = "2024"
 
 readme.workspace = true
 
@@ -16,7 +16,7 @@ intel-protected-content-headers = []
 log = { version = "0", features = ["release_max_level_debug"] }
 
 [build-dependencies]
-bindgen = "0.70.1"
+bindgen = "0.72.1"
 pkg-config = "0.3.31"
 regex = "1.11.1"
 

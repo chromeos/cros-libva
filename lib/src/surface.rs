@@ -9,12 +9,12 @@ use std::os::fd::OwnedFd;
 use std::os::raw::c_void;
 use std::rc::Rc;
 
-use crate::bindings;
-use crate::display::Display;
-use crate::va_check;
 use crate::UsageHint;
 use crate::VASurfaceID;
 use crate::VaError;
+use crate::bindings;
+use crate::display::Display;
+use crate::va_check;
 
 /// Trait describing a memory backing for surfaces.
 ///
@@ -88,12 +88,8 @@ where
     fn add_attrs(&mut self, attrs: &mut Vec<bindings::VASurfaceAttrib>) -> Option<Box<dyn Any>> {
         let mut desc = Box::new(self.va_surface_attribute());
 
-        attrs.push(bindings::VASurfaceAttrib::new_memory_type(
-            Self::MEMORY_TYPE,
-        ));
-        attrs.push(bindings::VASurfaceAttrib::new_buffer_descriptor(
-            desc.as_mut(),
-        ));
+        attrs.push(bindings::VASurfaceAttrib::new_memory_type(Self::MEMORY_TYPE));
+        attrs.push(bindings::VASurfaceAttrib::new_buffer_descriptor(desc.as_mut()));
 
         Some(desc)
     }
@@ -281,11 +277,7 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
         let mut status: bindings::VASurfaceStatus::Type = 0;
         // Safe because `self` represents a valid VASurface.
         unsafe {
-            va_check!(bindings::vaQuerySurfaceStatus(
-                self.display.handle(),
-                self.id,
-                &mut status,
-            ))
+            va_check!(bindings::vaQuerySurfaceStatus(self.display.handle(), self.id, &mut status,))
         }?;
 
         Ok(status)

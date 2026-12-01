@@ -7,12 +7,12 @@ use std::rc::Rc;
 
 use log::error;
 
+use crate::GenericValueError;
+use crate::VaError;
 use crate::bindings;
 use crate::display::Display;
 use crate::generic_value::GenericValue;
 use crate::va_check;
-use crate::GenericValueError;
-use crate::VaError;
 
 /// A configuration for a given [`Display`].
 pub struct Config {
@@ -104,10 +104,7 @@ impl Config {
             ))
         }?;
 
-        Ok(Self {
-            display,
-            id: config_id,
-        })
+        Ok(Self { display, id: config_id })
     }
 
     /// Returns the ID of this config.
@@ -185,10 +182,7 @@ impl Config {
         let mut profile = bindings::VAProfile::VAProfileNone;
         let mut entrypoint = bindings::VAEntrypoint::VAEntrypointVLD;
         let mut attrib_list = Vec::with_capacity(max_num_config_attributes);
-        attrib_list.resize(
-            max_num_config_attributes,
-            bindings::VAConfigAttrib::default(),
-        );
+        attrib_list.resize(max_num_config_attributes, bindings::VAConfigAttrib::default());
         let mut num_attribs = 0;
 
         // Safe because `self` represents a valid `VADisplay` and `VAConfig`. Additionally, all

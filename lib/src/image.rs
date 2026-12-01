@@ -4,12 +4,12 @@
 
 use std::rc::Rc;
 
-use crate::bindings;
-use crate::va_check;
 use crate::Display;
 use crate::Surface;
 use crate::SurfaceMemoryDescriptor;
 use crate::VaError;
+use crate::bindings;
+use crate::va_check;
 
 /// Wrapper around `VAImage` that is tied to the lifetime of a given `Picture`.
 ///
@@ -54,11 +54,7 @@ impl<'a> Image<'a> {
         // Safe since `picture.inner.context` represents a valid `VAContext` and `image` has been
         // successfully created at this point.
         match unsafe {
-            va_check!(bindings::vaMapBuffer(
-                surface.display().handle(),
-                image.buf,
-                &mut addr
-            ))
+            va_check!(bindings::vaMapBuffer(surface.display().handle(), image.buf, &mut addr))
         } {
             Ok(_) => {
                 // Assert that libva provided us with a coded resolution that is
@@ -108,11 +104,7 @@ impl<'a> Image<'a> {
 
         // Safe because `self` has a valid display handle and ID.
         unsafe {
-            va_check!(bindings::vaDeriveImage(
-                surface.display().handle(),
-                surface.id(),
-                &mut image
-            ))
+            va_check!(bindings::vaDeriveImage(surface.display().handle(), surface.id(), &mut image))
         }?;
 
         Self::new(surface, image, true, visible_rect)
