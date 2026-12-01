@@ -47,17 +47,36 @@ impl Default for ProcColorProperties {
 }
 
 /// Wrapper over the `VAHdrMetaData` ffi type.
-pub struct HdrMetaData(bindings::VAHdrMetaData);
+pub struct HdrMetaData {
+    inner: bindings::VAHdrMetaData,
+    // Backing storage for `inner.metadata`; must outlive `inner`.
+    _metadata: Vec<u8>,
+}
 
-impl<'a> HdrMetaData {
+impl HdrMetaData {
     /// Creates the bindgen field
-    pub fn new(metadata_type: u32, metadata: Option<&'a [u8]>, metadata_size: u32) -> Self {
-        Self(bindings::VAHdrMetaData {
-            metadata_type: metadata_type as _,
-            metadata: metadata.map_or(ptr::null_mut(), |f| f.as_ptr() as *mut _),
-            metadata_size,
-            reserved: Default::default(),
-        })
+    ///
+    /// `metadata_size` is derived from metadata.len().
+    pub fn new(metadata_type: u32, metadata: Vec<u8>) -> Self {
+        let (ptr, size) = if metadata.is_empty() {
+            (ptr::null_mut(), 0)
+        } else {
+            (
+                metadata.as_ptr() as *mut _,
+                u32::try_from(metadata.len())
+                    .expect("HDR metadata size must be less than u32::MAX"),
+            )
+        };
+
+        Self {
+            inner: bindings::VAHdrMetaData {
+                metadata_type: metadata_type as _,
+                metadata: ptr,
+                metadata_size: size,
+                reserved: Default::default(),
+            },
+            _metadata: metadata,
+        }
     }
 }
 
@@ -161,7 +180,8 @@ impl ProcPipelineParameterBuffer {
             output_hdr_metadata: slf
                 .output_hdr_metadata
                 .as_deref()
-                .map_or(ptr::null_mut(), |o| o.as_ptr() as *mut bindings::VAHdrMetaData),
+                .and_then(|o| o.first())
+                .map_or(ptr::null_mut(), |h| &h.inner as *const _ as *mut bindings::VAHdrMetaData),
             va_reserved: Default::default(),
         });
 
