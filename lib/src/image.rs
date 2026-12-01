@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+use std::num::NonZero;
 use std::rc::Rc;
 
 use crate::Display;
@@ -49,6 +50,20 @@ impl<'a> Image<'a> {
         derived: bool,
         display_resolution: (u32, u32),
     ) -> Result<Self, VaError> {
+        if u32::from(image.width) < display_resolution.0
+            || u32::from(image.height) < display_resolution.1
+        {
+            // SAFETY: `surface.display().handle()` is a valid `VADisplay` (kept open by `Display`
+            // until drop) and `image` is a valid `VAImage` created by `derive_from`/`create_from`.
+            unsafe {
+                bindings::vaDestroyImage(surface.display().handle(), image.image_id);
+            }
+            return Err(VaError::non_va_func(
+                NonZero::new(bindings::VA_STATUS_ERROR_INVALID_PARAMETER as i32)
+                    .expect("VA_STATUS_ERROR_INVALID_PARAMETER is not zero"),
+            ));
+        }
+
         let mut addr = std::ptr::null_mut();
 
         // Safe since `picture.inner.context` represents a valid `VAContext` and `image` has been
@@ -57,11 +72,6 @@ impl<'a> Image<'a> {
             va_check!(bindings::vaMapBuffer(surface.display().handle(), image.buf, &mut addr))
         } {
             Ok(_) => {
-                // Assert that libva provided us with a coded resolution that is
-                // at least as large as `display_resolution`.
-                assert!(u32::from(image.width) >= display_resolution.0);
-                assert!(u32::from(image.height) >= display_resolution.1);
-
                 // Safe since `addr` points to data mapped onto our address space since we called
                 // `vaMapBuffer` above, which also guarantees that the data is valid for
                 // `image.data_size`.
