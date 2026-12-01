@@ -43,6 +43,9 @@ pub struct Buffer {
     /// Size in bytes of a buffer created with [`Context::create_slice_data_buffer_with_capacity`],
     /// `None` for every other buffer.
     capacity: Option<usize>,
+    /// Resources that must stay alive until `Buffer` is dropped. Populated only for specific
+    /// `BufferType` variants. See `BufferBackingData`.
+    _backing_data: Option<Box<BufferBackingData>>,
 }
 
 impl Buffer {
@@ -69,7 +72,13 @@ impl Buffer {
             ))?;
         }
 
-        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: Some(capacity) })
+        Ok(Self {
+            context,
+            id: buffer_id,
+            type_: buffer_type,
+            capacity: Some(capacity),
+            _backing_data: None,
+        })
     }
 
     /// Returns the size in bytes of a buffer created with
@@ -112,7 +121,8 @@ impl Buffer {
     }
 
     /// Creates a new buffer by wrapping a `vaCreateBuffer` call. This is just a helper for
-    /// [`Context::create_buffer`].
+    /// [`Context::create_buffer`]. For buffer types whose C structs contain pointers to
+    /// sub-allocations, `Buffer` retains those resources until `Buffer` is dropped.
     pub(crate) fn new(context: Rc<Context>, mut type_: BufferType) -> Result<Self, VaError> {
         let mut buffer_id = 0;
 
@@ -399,7 +409,20 @@ impl Buffer {
             ))?;
         }
 
-        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: None })
+        let backing_data = match type_ {
+            BufferType::ProcPipelineParameter(proc_pipeline_param) => {
+                Some(Box::new(BufferBackingData::ProcPipelineParameter(proc_pipeline_param)))
+            }
+            _ => None,
+        };
+
+        Ok(Self {
+            context,
+            id: buffer_id,
+            type_: buffer_type,
+            capacity: None,
+            _backing_data: backing_data,
+        })
     }
 
     /// Convenience function to return a `VABufferID` vector from a slice of `Buffer`s in order to
@@ -471,7 +494,7 @@ impl Buffer {
             ))?;
         }
 
-        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: None })
+        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: None, _backing_data: None })
     }
 
     /// Returns the VA buffer type of this buffer.
@@ -492,6 +515,13 @@ impl Drop for Buffer {
             error!("vaDestroyBuffer failed: {}", status.unwrap_err());
         }
     }
+}
+
+#[allow(dead_code, reason = "Retain data until Buffer::drop")]
+enum BufferBackingData {
+    /// The backing data for ProcPipelineParameterBuffer.
+    ProcPipelineParameter(proc_pipeline::ProcPipelineParameterBuffer),
+    // TODO(b/591953689): Add VAEncryptionParameters.
 }
 
 /// Abstraction over `VABufferType`s.
