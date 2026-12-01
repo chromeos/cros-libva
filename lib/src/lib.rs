@@ -267,7 +267,7 @@ mod tests {
         let picture = picture.begin().unwrap();
         let picture = picture.render().unwrap();
         let picture = picture.end().unwrap();
-        let picture = picture.sync().map_err(|(e, _)| e).unwrap();
+        let mut picture = picture.sync().map_err(|(e, _)| e).unwrap();
 
         // Test whether we can map the resulting surface to obtain the raw yuv
         // data
@@ -334,13 +334,13 @@ mod tests {
             .find(|f| f.fourcc == bindings::VA_FOURCC_NV12)
             .expect("No valid VAImageFormat found for NV12");
 
-        let surface = surfaces.pop().unwrap();
+        let mut surface = surfaces.pop().unwrap();
         let surface_id = surface.id();
 
         let coded_buffer = context.create_enc_coded(raw_frame_nv12.len()).unwrap();
 
         let mut image =
-            Image::create_from(&surface, image_fmt, (width, height), (width, height)).unwrap();
+            Image::create_from(&mut surface, image_fmt, (width, height), (width, height)).unwrap();
 
         let va_image = *image.image();
         let dest = image.as_mut();

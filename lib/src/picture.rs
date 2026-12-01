@@ -2,8 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::borrow::Borrow;
+use std::borrow::{Borrow, BorrowMut};
 use std::marker::PhantomData;
+use std::num::NonZero;
 use std::rc::Rc;
 
 use crate::Image;
@@ -246,6 +247,19 @@ impl<S: PictureState, T> Picture<S, T> {
     {
         self.as_ref().borrow()
     }
+
+    pub fn surface_mut<D: SurfaceMemoryDescriptor>(&mut self) -> Result<&mut Surface<D>, VaError>
+    where
+        T: BorrowMut<Surface<D>>,
+    {
+        match Rc::get_mut(&mut self.inner.surface) {
+            Some(s) => Ok(s.borrow_mut()),
+            None => Err(VaError::non_va_func(
+                NonZero::new(bindings::VA_STATUS_ERROR_SURFACE_BUSY as i32)
+                    .expect("VA_STATUS_ERROR_SURFACE_BUSY is not zero"),
+            )),
+        }
+    }
 }
 
 impl<S: PictureReclaimableSurface, T> Picture<S, T> {
@@ -275,28 +289,28 @@ impl<S: PictureReclaimableSurface, T> Picture<S, T> {
     /// Derived images are a direct view (i.e. without any copy) on the buffer content of the
     /// `Picture`. On the other hand, not all `Pictures` can be derived.
     pub fn derive_image<'a, D: SurfaceMemoryDescriptor + 'a>(
-        &'a self,
+        &'a mut self,
         visible_rect: (u32, u32),
     ) -> Result<Image<'a>, VaError>
     where
-        T: Borrow<Surface<D>>,
+        T: BorrowMut<Surface<D>>,
     {
-        Image::derive_from(self.surface(), visible_rect)
+        Image::derive_from(self.surface_mut()?, visible_rect)
     }
 
     /// Create new image from the `Picture` using `vaCreateImage` and `vaGetImage`.
     ///
     /// The image will contain a copy of the `Picture` in the desired `format` and `coded_resolution`.
     pub fn create_image<'a, D: SurfaceMemoryDescriptor + 'a>(
-        &'a self,
+        &'a mut self,
         format: bindings::VAImageFormat,
         coded_resolution: (u32, u32),
         visible_rect: (u32, u32),
     ) -> Result<Image<'a>, VaError>
     where
-        T: Borrow<Surface<D>>,
+        T: BorrowMut<Surface<D>>,
     {
-        Image::create_from(self.surface(), format, coded_resolution, visible_rect)
+        Image::create_from(self.surface_mut()?, format, coded_resolution, visible_rect)
     }
 }
 
