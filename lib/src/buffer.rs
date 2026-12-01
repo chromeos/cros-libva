@@ -413,6 +413,9 @@ impl Buffer {
             BufferType::ProcPipelineParameter(proc_pipeline_param) => {
                 Some(Box::new(BufferBackingData::ProcPipelineParameter(proc_pipeline_param)))
             }
+            BufferType::PictureParameter(PictureParameter::AV1(picture_param)) => {
+                Some(Box::new(BufferBackingData::PictureParameterAV1(picture_param)))
+            }
             _ => None,
         };
 
@@ -521,6 +524,8 @@ impl Drop for Buffer {
 enum BufferBackingData {
     /// The backing data for ProcPipelineParameterBuffer.
     ProcPipelineParameter(proc_pipeline::ProcPipelineParameterBuffer),
+    /// The backing data for PictureParameterBufferAV1.
+    PictureParameterAV1(av1::PictureParameterBufferAV1),
     // TODO(b/591953689): Add VAEncryptionParameters.
 }
 
