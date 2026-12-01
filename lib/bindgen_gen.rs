@@ -3,8 +3,7 @@
 // found in the LICENSE file.
 
 /// The allow list of VA structures and enum values.
-const ALLOW_LIST_TYPE: &str =
-    ".*ExternalBuffers.*|.*PRIME.*|.*MPEG2.*|.*VP8.*|.*VP9.*|.*H264.*|.*HEVC.*|\
+const ALLOW_LIST_TYPE: &str = ".*ExternalBuffers.*|.*PRIME.*|.*MPEG2.*|.*VP8.*|.*VP9.*|.*H264.*|.*HEVC.*|\
     .*JPEG.*|VACodedBufferSegment|.*AV1.*|VAEncMisc.*|VASurfaceDecodeMBErrors|\
     VADecodeErrorType|.*VAProc.*|VAEncPacked.*|VAProtected.*|VAEncryption.*";
 
@@ -15,6 +14,7 @@ const INTEL_PROTECTED_CONTENT_ALLOW_LIST_TYPE: &str =
 // The common bindgen builder for VA-API.
 pub fn vaapi_gen_builder(builder: bindgen::Builder) -> bindgen::Builder {
     builder
+        .rust_edition(bindgen::RustEdition::Edition2024)
         .derive_default(true)
         .derive_eq(true)
         .layout_tests(false)

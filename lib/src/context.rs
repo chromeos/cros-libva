@@ -6,16 +6,16 @@ use std::rc::Rc;
 
 use log::error;
 
-use crate::bindings;
-use crate::buffer::Buffer;
-use crate::buffer::BufferType;
-use crate::display::Display;
-use crate::va_check;
 use crate::Config;
 use crate::EncCodedBuffer;
 use crate::Surface;
 use crate::SurfaceMemoryDescriptor;
 use crate::VaError;
+use crate::bindings;
+use crate::buffer::Buffer;
+use crate::buffer::BufferType;
+use crate::display::Display;
+use crate::va_check;
 
 /// A VA context for a particular [`Display`].
 pub struct Context {
@@ -35,11 +35,7 @@ impl Context {
         progressive: bool,
     ) -> Result<Rc<Self>, VaError> {
         let mut context_id = 0;
-        let flags = if progressive {
-            bindings::VA_PROGRESSIVE as i32
-        } else {
-            0
-        };
+        let flags = if progressive { bindings::VA_PROGRESSIVE as i32 } else { 0 };
 
         let mut render_targets = match surfaces {
             Some(surfaces) => Surface::as_id_vec(surfaces),
@@ -62,10 +58,7 @@ impl Context {
             ))
         }?;
 
-        Ok(Rc::new(Self {
-            display,
-            id: context_id,
-        }))
+        Ok(Rc::new(Self { display, id: context_id }))
     }
 
     /// Returns a shared reference to the [`Display`] used by this context.

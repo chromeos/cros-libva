@@ -53,10 +53,7 @@ impl VaError {
     }
 
     pub fn non_va_func(status: NonZeroI32) -> Self {
-        Self {
-            status,
-            function_name: "None",
-        }
+        Self { status, function_name: "None" }
     }
 }
 
@@ -66,9 +63,8 @@ impl std::fmt::Display for VaError {
 
         // Safe because `vaErrorStr` will return a pointer to a statically allocated, null
         // terminated C string. The pointer is guaranteed to never be null.
-        let err_str = unsafe { CStr::from_ptr(bindings::vaErrorStr(self.status.get())) }
-            .to_str()
-            .unwrap();
+        let err_str =
+            unsafe { CStr::from_ptr(bindings::vaErrorStr(self.status.get())) }.to_str().unwrap();
         write!(f, "{}, ({})", err_str, self.function_name)
     }
 }
@@ -78,10 +74,7 @@ impl std::error::Error for VaError {}
 fn va_check_internal(function_name: &'static str, code: VAStatus) -> Result<(), VaError> {
     match code as u32 {
         bindings::VA_STATUS_SUCCESS => Ok(()),
-        _ => Err(VaError {
-            status: unsafe { NonZeroI32::new_unchecked(code) },
-            function_name,
-        }),
+        _ => Err(VaError { status: unsafe { NonZeroI32::new_unchecked(code) }, function_name }),
     }
 }
 
@@ -133,9 +126,8 @@ mod tests {
 
         let offset = offsets[0] as usize;
         let pitch = pitches[0] as usize;
-        let y_plane = data[offset..(offset + pitch * height)]
-            .chunks(pitch)
-            .map(|line| &line[0..width]);
+        let y_plane =
+            data[offset..(offset + pitch * height)].chunks(pitch).map(|line| &line[0..width]);
 
         let offset = offsets[1] as usize;
         let pitch = pitches[1] as usize;
@@ -164,9 +156,7 @@ mod tests {
         let profile = bindings::VAProfile::VAProfileMPEG2Main;
         let entrypoints = display.query_config_entrypoints(profile).unwrap();
         assert!(!entrypoints.is_empty());
-        assert!(entrypoints
-            .iter()
-            .any(|e| *e == bindings::VAEntrypoint::VAEntrypointVLD));
+        assert!(entrypoints.iter().any(|e| *e == bindings::VAEntrypoint::VAEntrypointVLD));
 
         let format = bindings::VA_RT_FORMAT_YUV420;
         let width = 16u32;
@@ -178,9 +168,7 @@ mod tests {
         }];
 
         let entrypoint = bindings::VAEntrypoint::VAEntrypointVLD;
-        display
-            .get_config_attributes(profile, entrypoint, &mut attrs)
-            .unwrap();
+        display.get_config_attributes(profile, entrypoint, &mut attrs).unwrap();
         assert!(attrs[0].value != bindings::VA_ATTRIB_NOT_SUPPORTED);
         assert!(attrs[0].value & bindings::VA_RT_FORMAT_YUV420 != 0);
 
@@ -197,13 +185,7 @@ mod tests {
             )
             .unwrap();
         let context = display
-            .create_context(
-                &config,
-                width,
-                ((height + 15) / 16) * 16,
-                Some(&surfaces),
-                true,
-            )
+            .create_context(&config, width, ((height + 15) / 16) * 16, Some(&surfaces), true)
             .unwrap();
 
         // The picture data is adapted from libva-utils at decode/mpeg2vldemo.cpp
@@ -296,9 +278,7 @@ mod tests {
             .expect("No valid VAImageFormat found for NV12");
 
         let resolution = (width, height);
-        let image = picture
-            .create_image(image_fmt, resolution, resolution)
-            .unwrap();
+        let image = picture.create_image(image_fmt, resolution, resolution).unwrap();
 
         assert_eq!(crc_nv12_image(&image), 0xa5713e52);
     }
@@ -324,9 +304,7 @@ mod tests {
             value: 0,
         }];
 
-        display
-            .get_config_attributes(profile, entrypoint, &mut attrs)
-            .unwrap();
+        display.get_config_attributes(profile, entrypoint, &mut attrs).unwrap();
 
         let config = display.create_config(attrs, profile, entrypoint).unwrap();
 
@@ -341,9 +319,8 @@ mod tests {
             )
             .unwrap();
 
-        let context = display
-            .create_context(&config, width, height, Some(&surfaces), true)
-            .unwrap();
+        let context =
+            display.create_context(&config, width, height, Some(&surfaces), true).unwrap();
 
         let seq_fields = H264EncSeqFields::new(
             1, // 4:2:0
@@ -427,13 +404,7 @@ mod tests {
 
         let ref_frames: [PictureH264; 16] = (0..16)
             .map(|_| {
-                PictureH264::new(
-                    bindings::VA_INVALID_ID,
-                    0,
-                    bindings::VA_INVALID_SURFACE,
-                    0,
-                    0,
-                )
+                PictureH264::new(bindings::VA_INVALID_ID, 0, bindings::VA_INVALID_SURFACE, 0, 0)
             })
             .collect::<Vec<_>>()
             .try_into()
@@ -463,13 +434,7 @@ mod tests {
 
         let ref_pic_list_0: [PictureH264; 32] = (0..32)
             .map(|_| {
-                PictureH264::new(
-                    bindings::VA_INVALID_ID,
-                    0,
-                    bindings::VA_INVALID_SURFACE,
-                    0,
-                    0,
-                )
+                PictureH264::new(bindings::VA_INVALID_ID, 0, bindings::VA_INVALID_SURFACE, 0, 0)
             })
             .collect::<Vec<_>>()
             .try_into()
@@ -479,13 +444,7 @@ mod tests {
 
         let ref_pic_list_1: [PictureH264; 32] = (0..32)
             .map(|_| {
-                PictureH264::new(
-                    bindings::VA_INVALID_ID,
-                    0,
-                    bindings::VA_INVALID_SURFACE,
-                    0,
-                    0,
-                )
+                PictureH264::new(bindings::VA_INVALID_ID, 0, bindings::VA_INVALID_SURFACE, 0, 0)
             })
             .collect::<Vec<_>>()
             .try_into()

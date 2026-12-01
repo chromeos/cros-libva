@@ -6,14 +6,14 @@ use std::borrow::Borrow;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+use crate::Image;
+use crate::SurfaceMemoryDescriptor;
+use crate::VaError;
 use crate::bindings;
 use crate::buffer::Buffer;
 use crate::context::Context;
 use crate::surface::Surface;
 use crate::va_check;
-use crate::Image;
-use crate::SurfaceMemoryDescriptor;
-use crate::VaError;
 
 // Use the sealed trait pattern to make sure that new states are not created in caller code. More
 // information about the sealed trait pattern can be found at
@@ -163,10 +163,7 @@ impl<T> Picture<PictureNew, T> {
             ))
         };
 
-        res.map(|()| Picture {
-            inner: self.inner,
-            phantom: PhantomData,
-        })
+        res.map(|()| Picture { inner: self.inner, phantom: PhantomData })
     }
 }
 
@@ -185,10 +182,7 @@ impl<T> Picture<PictureBegin, T> {
                 self.inner.buffers.len() as i32,
             ))
         }
-        .map(|()| Picture {
-            inner: self.inner,
-            phantom: PhantomData,
-        })
+        .map(|()| Picture { inner: self.inner, phantom: PhantomData })
     }
 }
 
@@ -202,10 +196,7 @@ impl<T> Picture<PictureRender, T> {
                 self.inner.context.id(),
             ))
         }
-        .map(|()| Picture {
-            inner: self.inner,
-            phantom: PhantomData,
-        })
+        .map(|()| Picture { inner: self.inner, phantom: PhantomData })
     }
 }
 
@@ -220,10 +211,7 @@ impl<T> Picture<PictureEnd, T> {
         let res = self.surface().sync();
 
         match res {
-            Ok(()) => Ok(Picture {
-                inner: self.inner,
-                phantom: PhantomData,
-            }),
+            Ok(()) => Ok(Picture { inner: self.inner, phantom: PhantomData }),
             Err(e) => Err((e, self)),
         }
     }

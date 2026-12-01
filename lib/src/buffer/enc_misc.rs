@@ -15,13 +15,7 @@ pub struct MiscEncParamBuffer<T> {
 
 impl<T> MiscEncParamBuffer<T> {
     fn new(type_: bindings::VAEncMiscParameterType::Type, value: T) -> Self {
-        Self {
-            hdr: bindings::_VAEncMiscParameterBuffer {
-                type_,
-                data: Default::default(),
-            },
-            value,
-        }
+        Self { hdr: bindings::_VAEncMiscParameterBuffer { type_, data: Default::default() }, value }
     }
 
     fn new_boxed(type_: bindings::VAEncMiscParameterType::Type, value: T) -> Box<Self> {
@@ -164,10 +158,7 @@ impl EncMiscParameterMaxSliceSize {
     pub fn new(max_slice_size: u32) -> Self {
         Self(MiscEncParamBuffer::new_boxed(
             bindings::VAEncMiscParameterType::VAEncMiscParameterTypeMaxFrameSize,
-            bindings::VAEncMiscParameterMaxSliceSize {
-                max_slice_size,
-                ..Default::default()
-            },
+            bindings::VAEncMiscParameterMaxSliceSize { max_slice_size, ..Default::default() },
         ))
     }
 
@@ -272,10 +263,7 @@ impl EncMiscParameterBufferQualityLevel {
     pub fn new(quality_level: u32) -> Self {
         Self(MiscEncParamBuffer::new_boxed(
             bindings::VAEncMiscParameterType::VAEncMiscParameterTypeQualityLevel,
-            bindings::VAEncMiscParameterBufferQualityLevel {
-                quality_level,
-                ..Default::default()
-            },
+            bindings::VAEncMiscParameterBufferQualityLevel { quality_level, ..Default::default() },
         ))
     }
 

@@ -10,15 +10,15 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::SurfaceMemoryDescriptor;
+use crate::UsageHint;
+use crate::VaError;
 use crate::bindings;
 use crate::config::Config;
 use crate::context::Context;
 use crate::protected_session::ProtectedSession;
 use crate::surface::Surface;
 use crate::va_check;
-use crate::SurfaceMemoryDescriptor;
-use crate::UsageHint;
-use crate::VaError;
 
 /// Iterates over existing DRM devices.
 ///
@@ -34,9 +34,7 @@ const DRM_RENDER_NODE_START: usize = 128;
 
 impl Default for DrmDeviceIterator {
     fn default() -> Self {
-        Self {
-            cur_idx: DRM_RENDER_NODE_START,
-        }
+        Self { cur_idx: DRM_RENDER_NODE_START }
     }
 }
 
@@ -119,12 +117,7 @@ impl Display {
         // Safe because we ensure that the display is valid (i.e not NULL) before calling
         // vaInitialize. The File will close the DRM fd on drop.
         unsafe { va_check!(bindings::vaInitialize(display, &mut major, &mut minor)) }
-            .map(|()| {
-                Rc::new(Self {
-                    handle: display,
-                    drm_file: file,
-                })
-            })
+            .map(|()| Rc::new(Self { handle: display, drm_file: file }))
             .map_err(OpenDrmDisplayError::VaInitialize)
     }
 
@@ -190,9 +183,7 @@ impl Display {
         }
 
         // Safe because we check the whether the vendor_String pointer is NULL
-        Ok(unsafe { CStr::from_ptr(vendor_string) }
-            .to_string_lossy()
-            .to_string())
+        Ok(unsafe { CStr::from_ptr(vendor_string) }.to_string_lossy().to_string())
     }
 
     /// Query supported entrypoints for a given profile by wrapping `vaQueryConfigEntrypoints`.
@@ -279,15 +270,7 @@ impl Display {
         usage_hint: Option<UsageHint>,
         descriptors: Vec<D>,
     ) -> Result<Vec<Surface<D>>, VaError> {
-        Surface::new(
-            Rc::clone(self),
-            rt_format,
-            va_fourcc,
-            width,
-            height,
-            usage_hint,
-            descriptors,
-        )
+        Surface::new(Rc::clone(self), rt_format, va_fourcc, width, height, usage_hint, descriptors)
     }
 
     /// Creates a `Context` by wrapping around a `vaCreateContext` call.
@@ -307,14 +290,7 @@ impl Display {
         surfaces: Option<&Vec<Surface<D>>>,
         progressive: bool,
     ) -> Result<Rc<Context>, VaError> {
-        Context::new(
-            Rc::clone(self),
-            config,
-            coded_width,
-            coded_height,
-            surfaces,
-            progressive,
-        )
+        Context::new(Rc::clone(self), config, coded_width, coded_height, surfaces, progressive)
     }
 
     /// Creates a `Config` by wrapping around the `vaCreateConfig` call.
