@@ -33,6 +33,13 @@ rust_library {
     crate_root: "src/lib.rs",
     edition: "2024",
     defaults: ["cros_libva_protected_content_rust_library_defaults"],
+    // Enable Soong's "android" lints except "missing-docs".
+    // Keep in sync with [lints] in lib/Cargo.toml.
+    lints: "android",
+    clippy_lints: "android",
+    flags: [
+        "-A missing-docs",
+    ],
     rustlibs: [
         "liblog_rust",
     ],

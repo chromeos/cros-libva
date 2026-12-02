@@ -22,3 +22,35 @@ regex = "1.11.1"
 
 [dev-dependencies]
 crc32fast = "1.2.1"
+
+# Keep [lints.rust] and [lints.clippy] in sync with the Soong lints that apply
+# to cros-libva (`lints: "android"`, `clippy_lints: "android"`, and
+# `-A missing-docs` in lib/Android.bp), defined in
+# build/soong/rust/config/lints.go.
+#
+# [lints.rust] mirrors defaultRustcLints.
+[lints.rust]
+warnings = "deny"
+# Allowed by the `-A missing-docs` flag in lib/Android.bp.
+missing_docs = "allow"
+deprecated = "allow"
+unknown_lints = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+# [lints.clippy] mirrors defaultClippyLints.
+# Clippy warnings are turned into errors by `warnings = "deny"` above,
+# matching Soong.
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+# Soong default allowlist
+disallowed_names = "allow"
+empty_line_after_doc_comments = "allow"
+type_complexity = "allow"
+unnecessary_fallible_conversions = "allow"
+unnecessary_wraps = "allow"
+unusual_byte_groupings = "allow"
+upper_case_acronyms = "allow"
+uninlined_format_args = "allow"
+collapsible_if = "allow"
+collapsible_match = "allow"
