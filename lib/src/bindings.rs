@@ -4,12 +4,16 @@
 
 //! This module implements the bindgen C FFI bindings for use within this crate
 
-#![allow(missing_docs)]
-#![allow(clippy::useless_transmute)]
-#![allow(clippy::too_many_arguments)]
-#![allow(non_upper_case_globals)]
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(dead_code)]
+#![allow(
+    missing_docs,
+    non_upper_case_globals,
+    non_snake_case,
+    non_camel_case_types,
+    dead_code,
+    unsafe_op_in_unsafe_fn,
+    clippy::all,
+    clippy::undocumented_unsafe_blocks,
+    reason = "Auto-generated FFI bindings from libva C headers via bindgen"
+)]
 
 include!(concat!(env!("OUT_DIR"), "/bindings.rs"));

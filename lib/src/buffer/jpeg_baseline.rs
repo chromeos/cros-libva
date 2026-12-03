@@ -97,6 +97,7 @@ pub struct SliceParameterBufferJPEGBaseline(Box<bindings::VASliceParameterBuffer
 
 impl SliceParameterBufferJPEGBaseline {
     /// Creates the wrapper.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         slice_data_size: u32,
         slice_data_offset: u32,
