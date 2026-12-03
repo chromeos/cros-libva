@@ -82,24 +82,16 @@ fn va_check_internal(function_name: &'static str, code: VAStatus) -> Result<(), 
 ///
 /// This can be used on the return value of any VA function returning `VAStatus` in order to
 /// convert it to a proper Rust `Result`.
-#[macro_export]
 macro_rules! va_check {
     // 1. For module::function(args..) calls (e.g., bindings::vaCreateBuffer(...))
     ($mod:ident :: $func:ident ( $($args:expr),* $(,)? ) ) => {
         $crate::va_check_internal(
             concat!(stringify!($mod), "::", stringify!($func)),
-            $mod :: $func ( $($args),* ) ,
-        )
-    };
-
-    // 2. For simple_function(args...) calls (e.g., vaInitialize(...))
-    ($func:ident ( $($args:expr),* $(,)? ) ) => {
-        $crate::va_check2(
-            stringify!($func),
-            $func ( $($args),* ),
+            $mod :: $func ( $($args),* ),
         )
     };
 }
+pub(crate) use va_check;
 
 #[cfg(test)]
 mod tests {
