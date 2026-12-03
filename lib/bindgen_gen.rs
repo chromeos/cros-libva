@@ -9,7 +9,7 @@ const ALLOW_LIST_TYPE: &str = ".*ExternalBuffers.*|.*PRIME.*|.*MPEG2.*|.*VP8.*|.
 
 /// The allow list of VA structures and enum values in intel protected content headers.
 const INTEL_PROTECTED_CONTENT_ALLOW_LIST_TYPE: &str =
-    "VACenc.*|VA_TEE_.*|VA_PROTECTED_.|OEMCrypto_.*|PAVP_.*";
+    "VACenc.*|VA_TEE_.*|VA_PROTECTED_.*|OEMCrypto_.*|PAVP_.*";
 
 // The common bindgen builder for VA-API.
 pub fn vaapi_gen_builder(builder: bindgen::Builder) -> bindgen::Builder {
