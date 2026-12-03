@@ -89,7 +89,7 @@ impl Config {
     ) -> Result<Self, VaError> {
         let mut config_id = 0u32;
 
-        // Safe because `self` represents a valid `VADisplay`.
+        // SAFETY: `display` represents a valid `VADisplay`.
         //
         // The `attrs` vector is also properly initialized and its actual size is passed to
         // `vaCreateConfig`, so it is impossible to write past the end of its storage by mistake.
@@ -118,10 +118,9 @@ impl Config {
     // the underlying hardware supports the creation of VA surfaces in various formats, then this
     // function will enumerate all pixel formats that are supported.
     fn query_surface_attributes(&mut self) -> Result<Vec<bindings::VASurfaceAttrib>, VaError> {
-        // Safe because `self` represents a valid VAConfig. We first query how
-        // much space is needed by the C API by passing in NULL in the first
-        // call to `vaQuerySurfaceAttributes`.
         let attrs_len: std::os::raw::c_uint = 0;
+        // SAFETY: `self` represents a valid VAConfig. We first query how much space is needed by
+        // the C API by passing in NULL in the first call to `vaQuerySurfaceAttributes`.
         unsafe {
             va_check!(bindings::vaQuerySurfaceAttributes(
                 self.display.handle(),
@@ -132,9 +131,8 @@ impl Config {
         }?;
 
         let mut attrs = Vec::with_capacity(attrs_len as usize);
-        // Safe because we allocate a vector with the required capacity as
-        // returned by the initial call to vaQuerySurfaceAttributes. We then
-        // pass a valid pointer to it.
+        // SAFETY: We allocate a vector with the required capacity as returned by the initial call
+        // to `vaQuerySurfaceAttributes`. We then pass a valid pointer to it.
         unsafe {
             va_check!(bindings::vaQuerySurfaceAttributes(
                 self.display.handle(),
@@ -144,8 +142,8 @@ impl Config {
             ))
         }?;
 
-        // Safe because vaQuerySurfaceAttributes will have written to
-        // exactly attrs_len entries in the vector.
+        // SAFETY: `vaQuerySurfaceAttributes` has written to exactly `attrs_len` entries in the
+        // vector.
         unsafe {
             attrs.set_len(attrs_len as usize);
         }
@@ -175,7 +173,7 @@ impl Config {
     pub fn query_config_attributes(
         &self,
     ) -> Result<Vec<bindings::VAConfigAttrib>, QueryConfigAttributesError> {
-        // Safe because `self` represents a valid `VADisplay`.
+        // SAFETY: `self` represents a valid `VADisplay`.
         let max_num_config_attributes: usize =
             unsafe { bindings::vaMaxNumConfigAttributes(self.display.handle()) }.try_into()?;
 
@@ -185,7 +183,7 @@ impl Config {
         attrib_list.resize(max_num_config_attributes, bindings::VAConfigAttrib::default());
         let mut num_attribs = 0;
 
-        // Safe because `self` represents a valid `VADisplay` and `VAConfig`. Additionally, all
+        // SAFETY: `self` represents a valid `VADisplay` and `VAConfig`. Additionally, all
         // pointers passed below point to data that was just allocated above. In particular, the
         // libva documentation requires that for the attribute list, the caller passes a pointer to
         // an array that can hold at least vaMaxNumConfigAttributes() elements, and that allocation
@@ -209,7 +207,7 @@ impl Config {
 
 impl Drop for Config {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid Config.
+        // SAFETY: `self` represents a valid Config.
         let status =
             unsafe { va_check!(bindings::vaDestroyConfig(self.display.handle(), self.id)) };
 

@@ -61,8 +61,8 @@ impl std::fmt::Display for VaError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use std::ffi::CStr;
 
-        // Safe because `vaErrorStr` will return a pointer to a statically allocated, null
-        // terminated C string. The pointer is guaranteed to never be null.
+        // SAFETY: `vaErrorStr` returns a pointer to a statically allocated, null-terminated C
+        // string. The pointer is guaranteed to never be null.
         let err_str =
             unsafe { CStr::from_ptr(bindings::vaErrorStr(self.status.get())) }.to_str().unwrap();
         write!(f, "{}, ({})", err_str, self.function_name)
@@ -74,7 +74,11 @@ impl std::error::Error for VaError {}
 fn va_check_internal(function_name: &'static str, code: VAStatus) -> Result<(), VaError> {
     match code as u32 {
         bindings::VA_STATUS_SUCCESS => Ok(()),
-        _ => Err(VaError { status: unsafe { NonZeroI32::new_unchecked(code) }, function_name }),
+        _ => {
+            // SAFETY: `VA_STATUS_SUCCESS` is 0, so `code` is guaranteed to be non-zero here.
+            let status = unsafe { NonZeroI32::new_unchecked(code) };
+            Err(VaError { status, function_name })
+        }
     }
 }
 

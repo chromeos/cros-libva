@@ -42,9 +42,9 @@ impl Context {
             None => Default::default(),
         };
 
-        // Safe because `self` represents a valid VADisplay and render_targets
-        // and ntargets are properly initialized. Note that render_targets==NULL
-        // is valid so long as ntargets==0.
+        // SAFETY: `display` represents a valid VADisplay and `render_targets` and `ntargets` are
+        // properly initialized. Note that `render_targets == NULL` is valid so long as
+        // `ntargets == 0`.
         unsafe {
             va_check!(bindings::vaCreateContext(
                 display.handle(),
@@ -101,7 +101,7 @@ impl Context {
 
 impl Drop for Context {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid VAContext.
+        // SAFETY: `self` represents a valid VAContext.
         let status =
             unsafe { va_check!(bindings::vaDestroyContext(self.display.handle(), self.id)) };
 

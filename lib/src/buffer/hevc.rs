@@ -563,9 +563,8 @@ impl SliceParameterBufferHEVC {
     /// be able to conveniently see if this is the last slice after it has been
     /// created.
     pub fn set_as_last(&mut self) {
-        // Safe because we know that both fields are valid at all times (just a
-        // different view on the data), and we are mutating through the bindgen
-        // function, respecting the padding in place.
+        // SAFETY: Both union fields are valid at all times (just a different view on the data),
+        // and we are mutating through the bindgen function, respecting the padding in place.
         unsafe { self.inner_mut().LongSliceFlags.fields.set_LastSliceOfPic(1) };
     }
 

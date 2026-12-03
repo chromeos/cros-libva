@@ -220,9 +220,9 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
             let mut _va_desc = descriptor.add_attrs(&mut attrs);
             let mut surface_id: VASurfaceID = 0;
 
-            // Safe because `self` represents a valid VADisplay. The `surface` and `attrs` vectors are
-            // properly initialized and valid sizes are passed to the C function, so it is impossible to
-            // write past the end of their storage by mistake.
+            // SAFETY: `display` represents a valid VADisplay. The `surface_id` and `attrs` are
+            // properly initialized and valid sizes are passed to the C function, so it is
+            // impossible to write past the end of their storage by mistake.
             //
             // Also all the pointers in `attrs` are pointing to valid objects that haven't been
             // moved or destroyed.
@@ -262,7 +262,7 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
     /// Upon return it
     /// is safe to use the render target for a different picture.
     pub fn sync(&self) -> Result<(), VaError> {
-        // Safe because `self` represents a valid VASurface.
+        // SAFETY: `self` represents a valid VASurface.
         unsafe { va_check!(bindings::vaSyncSurface(self.display.handle(), self.id)) }
     }
 
@@ -275,7 +275,7 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
     /// Wrapper over `vaQuerySurfaceStatus` to find out any pending ops on the render target.
     pub fn query_status(&self) -> Result<bindings::VASurfaceStatus::Type, VaError> {
         let mut status: bindings::VASurfaceStatus::Type = 0;
-        // Safe because `self` represents a valid VASurface.
+        // SAFETY: `self` represents a valid VASurface.
         unsafe {
             va_check!(bindings::vaQuerySurfaceStatus(self.display.handle(), self.id, &mut status,))
         }?;
@@ -286,7 +286,7 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
     pub fn query_error(&self) -> Result<Vec<SurfaceDecodeMBError>, VaError> {
         let mut raw: *const bindings::VASurfaceDecodeMBErrors = std::ptr::null();
 
-        // Safe because `self` represents a valid VASurface.
+        // SAFETY: `self` represents a valid VASurface.
         unsafe {
             va_check!(bindings::vaQuerySurfaceError(
                 self.display.handle(),
@@ -299,7 +299,7 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
         let mut errors = vec![];
 
         while !raw.is_null() {
-            // Safe because raw is a valid pointer
+            // SAFETY: `raw` is non-null and points to an entry in the driver-returned array.
             let error = unsafe { *raw };
             if error.status == -1 {
                 break;
@@ -316,7 +316,8 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
                         error.decode_error_type
                     );
 
-                    // Safe because status != -1
+                    // SAFETY: `vaQuerySurfaceError` returns a `-1`-terminated array, and
+                    // `error.status != -1` so the next element is within bounds.
                     raw = unsafe { raw.offset(1) };
                     continue;
                 }
@@ -329,7 +330,8 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
                 num_mb: error.num_mb,
             });
 
-            // Safe because status != -1
+            // SAFETY: `vaQuerySurfaceError` returns a `-1`-terminated array, and
+            // `error.status != -1` so the next element is within bounds.
             raw = unsafe { raw.offset(1) };
         }
 
@@ -373,7 +375,7 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
             .take(min(4, desc.num_objects as usize))
             .map(|o| {
                 DrmPrimeSurfaceDescriptorObject {
-                    // Safe because `o.fd` is a valid file descriptor returned by
+                    // SAFETY: `o.fd` is a valid file descriptor returned by
                     // `vaExportSurfaceHandle`.
                     fd: unsafe { OwnedFd::from_raw_fd(o.fd) },
                     size: o.size,
@@ -431,7 +433,7 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
             .take(min(4, desc.num_objects as usize))
             .map(|o| {
                 DrmPrimeSurfaceDescriptorObject {
-                    // Safe because `o.fd` is a valid file descriptor returned by
+                    // SAFETY: `o.fd` is a valid file descriptor returned by
                     // `vaExportSurfaceHandle`.
                     fd: unsafe { OwnedFd::from_raw_fd(o.fd) },
                     size: o.size,
@@ -483,7 +485,7 @@ impl<D: SurfaceMemoryDescriptor> AsMut<D> for Surface<D> {
 
 impl<D: SurfaceMemoryDescriptor> Drop for Surface<D> {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid VASurface.
+        // SAFETY: `self` represents a valid VASurface.
         unsafe { bindings::vaDestroySurfaces(self.display.handle(), &mut self.id, 1) };
     }
 }
