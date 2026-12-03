@@ -38,19 +38,21 @@ impl TryFrom<bindings::VAGenericValue> for GenericValue {
     type Error = GenericValueError;
 
     fn try_from(value: bindings::VAGenericValue) -> Result<Self, Self::Error> {
-        // Safe because we check the type before accessing the union.
         match value.type_ {
-            // Safe because we check the type before accessing the union.
             bindings::VAGenericValueType::VAGenericValueTypeInteger => {
+                // SAFETY: `value.type_` was checked to be `VAGenericValueTypeInteger`.
                 Ok(Self::Integer(unsafe { value.value.i }))
             }
             bindings::VAGenericValueType::VAGenericValueTypeFloat => {
+                // SAFETY: `value.type_` was checked to be `VAGenericValueTypeFloat`.
                 Ok(Self::Float(unsafe { value.value.f }))
             }
             bindings::VAGenericValueType::VAGenericValueTypePointer => {
+                // SAFETY: `value.type_` was checked to be `VAGenericValueTypePointer`.
                 Ok(Self::Pointer(unsafe { value.value.p }))
             }
             bindings::VAGenericValueType::VAGenericValueTypeFunc => {
+                // SAFETY: `value.type_` was checked to be `VAGenericValueTypeFunc`.
                 Ok(Self::Func(unsafe { value.value.fn_ }))
             }
             _ => Err(GenericValueError::UnexpectedType(value.type_)),

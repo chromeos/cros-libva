@@ -58,7 +58,7 @@ impl Buffer {
         let mut buffer_id = 0;
         let buffer_type = bindings::VABufferType::VASliceDataBufferType;
 
-        // Safe because `context` represents a valid `VAContext`, and passing a null data pointer
+        // SAFETY: `context` represents a valid `VAContext`, and passing a null data pointer
         // asks the driver to allocate the buffer without copying anything into it.
         unsafe {
             va_check!(bindings::vaCreateBuffer(
@@ -105,18 +105,18 @@ impl Buffer {
 
         let mut addr = std::ptr::null_mut();
 
-        // Safe because `self` represents a valid buffer and `addr` is a valid out pointer.
+        // SAFETY: `self` represents a valid buffer and `addr` is a valid out pointer.
         unsafe {
             va_check!(bindings::vaMapBuffer(self.context.display().handle(), self.id, &mut addr))?;
         }
 
-        // Safe because the mapping is as long as the buffer's capacity, which is at least
+        // SAFETY: The mapping is as long as the buffer's capacity, which is at least
         // `data.len()`, and it cannot overlap the borrowed `data`.
         unsafe {
             std::ptr::copy_nonoverlapping(data.as_ptr(), addr as *mut u8, data.len());
         }
 
-        // Safe because `self` represents a valid, currently mapped buffer.
+        // SAFETY: `self` represents a valid, currently mapped buffer.
         unsafe { va_check!(bindings::vaUnmapBuffer(self.context.display().handle(), self.id)) }
     }
 
@@ -394,7 +394,7 @@ impl Buffer {
 
         let buffer_type = type_.inner();
 
-        // Safe because `self` represents a valid `VAContext`. `ptr` and `size` are also ensured to
+        // SAFETY: `context` represents a valid `VAContext`. `ptr` and `size` are also ensured to
         // be correct, as `ptr` is just a cast to `*c_void` from a Rust struct, and `size` is
         // computed from `std::mem::size_of_val`.
         unsafe {
@@ -483,7 +483,7 @@ impl Buffer {
             }
         };
 
-        // Safe because `self` represents a valid `VAContext`. `ptr` and `size` are also ensured to
+        // SAFETY: `context` represents a valid `VAContext`. `ptr` and `size` are also ensured to
         // be correct.
         unsafe {
             va_check!(bindings::vaCreateBuffer(
@@ -508,8 +508,7 @@ impl Buffer {
 
 impl Drop for Buffer {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid buffer, created with
-        // vaCreateBuffers.
+        // SAFETY: `self` represents a valid buffer created with `vaCreateBuffer`.
         let status = unsafe {
             va_check!(bindings::vaDestroyBuffer(self.context.display().handle(), self.id,))
         };
@@ -789,6 +788,7 @@ impl<'p> MappedCodedBuffer<'p> {
         let mut addr = std::ptr::null_mut();
         let mut segments = Vec::new();
 
+        // SAFETY: `buffer` holds a valid `VABufferID` and `addr` is a valid out pointer.
         unsafe {
             va_check!(bindings::vaMapBuffer(
                 buffer.buffer.context.display().handle(),
@@ -798,12 +798,16 @@ impl<'p> MappedCodedBuffer<'p> {
         };
 
         while !addr.is_null() {
+            // SAFETY: `addr` is non-null and points to a `VACodedBufferSegment` returned by
+            // `vaMapBuffer` (or linked via `segment.next`) that stays valid while mapped.
             let segment: &bindings::VACodedBufferSegment =
                 unsafe { &*(addr as *const bindings::VACodedBufferSegment) };
 
             let size = segment.size;
             let buf = segment.buf;
 
+            // SAFETY: `buf` and `size` describe a valid byte slice provided by the VA-API driver
+            // for the mapped coded buffer segment, which remains mapped until `Self` is dropped.
             let buf = unsafe { std::slice::from_raw_parts(buf as *mut u8, size as usize) };
 
             segments.push(MappedCodedSegment {
@@ -839,6 +843,7 @@ impl<'p> MappedCodedBuffer<'p> {
 
 impl<'p> Drop for MappedCodedBuffer<'p> {
     fn drop(&mut self) {
+        // SAFETY: `self.buffer` holds a valid, currently mapped `VABufferID`.
         let status = unsafe {
             va_check!(bindings::vaUnmapBuffer(
                 self.buffer.buffer.context.display().handle(),

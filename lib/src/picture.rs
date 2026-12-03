@@ -154,8 +154,8 @@ impl<T> Picture<PictureNew, T> {
     where
         T: Borrow<Surface<D>>,
     {
-        // Safe because `self.inner.context` represents a valid VAContext and
-        // `self.inner.surface` represents a valid VASurface.
+        // SAFETY: `self.inner.context` represents a valid VAContext and `self.inner.surface`
+        // represents a valid VASurface.
         let res = unsafe {
             va_check!(bindings::vaBeginPicture(
                 self.inner.context.display().handle(),
@@ -171,9 +171,9 @@ impl<T> Picture<PictureNew, T> {
 impl<T> Picture<PictureBegin, T> {
     /// Wrapper around `vaRenderPicture`.
     pub fn render(self) -> Result<Picture<PictureRender, T>, VaError> {
-        // Safe because `self.inner.context` represents a valid `VAContext` and `self.inner.surface`
-        // represents a valid `VASurface`. `buffers` point to a Rust struct and the vector length is
-        // passed to the C function, so it is impossible to write past the end of the vector's
+        // SAFETY: `self.inner.context` represents a valid `VAContext` and `self.inner.surface`
+        // represents a valid `VASurface`. `buffers` points to a Rust struct and the vector length
+        // is passed to the C function, so it is impossible to write past the end of the vector's
         // storage by mistake.
         unsafe {
             va_check!(bindings::vaRenderPicture(
@@ -190,7 +190,7 @@ impl<T> Picture<PictureBegin, T> {
 impl<T> Picture<PictureRender, T> {
     /// Wrapper around `vaEndPicture`.
     pub fn end(self) -> Result<Picture<PictureEnd, T>, VaError> {
-        // Safe because `self.inner.context` represents a valid `VAContext`.
+        // SAFETY: `self.inner.context` represents a valid `VAContext`.
         unsafe {
             va_check!(bindings::vaEndPicture(
                 self.inner.context.display().handle(),

@@ -32,7 +32,7 @@ impl ProtectedSession {
     /// helper for [`Display::create_protected_session`].
     pub(crate) fn new(display: Rc<Display>, config: &Config) -> Result<Self, VaError> {
         let mut session_id = 0;
-        // Safe because `display` is a valid display handle and `config` is a valid VAConfig.
+        // SAFETY: `display` is a valid display handle and `config` is a valid VAConfig.
         unsafe {
             va_check!(bindings::vaCreateProtectedSession(
                 display.handle(),
@@ -56,7 +56,7 @@ impl ProtectedSession {
             ));
         }
 
-        // Safe because `display` is a valid display handle and `context` is a valid VAContext.
+        // SAFETY: `display` is a valid display handle and `context` is a valid VAContext.
         unsafe {
             va_check!(bindings::vaAttachProtectedSession(
                 self.display.handle(),
@@ -74,7 +74,8 @@ impl ProtectedSession {
         if self.context.is_none() {
             return Ok(());
         }
-        // Safe because `display` is a valid display handle and we checked that `context_id` is not `None`.
+        // SAFETY: `display` is a valid display handle and we checked that `self.context` is not
+        // `None`.
         unsafe {
             va_check!(bindings::vaDetachProtectedSession(
                 self.display.handle(),
@@ -88,8 +89,8 @@ impl ProtectedSession {
 
     /// Execute a function on the protected session.
     pub fn execute(&self, buffer: &ProtectedSessionExecuteBuffer) -> Result<(), VaError> {
-        // Safe because `self` represents a valid `VAProtectedSessionID`. `buffer` is also a valid
-        // pointer to a `VAProtectedSessionExecuteBuffer` struct.
+        // SAFETY: `self` represents a valid `VAProtectedSessionID`. `buffer` is also a valid
+        // `VAProtectedSessionExecuteBuffer` handle.
         unsafe {
             va_check!(bindings::vaProtectedSessionExecute(
                 self.display.handle(),
@@ -123,7 +124,7 @@ impl ProtectedSession {
         let mut buffer_id = 0;
         // When creating a buffer for VAProtectedSessionExecuteBuffer. The protected session id is
         // used instead of a context id.
-        // Safe because `self` represents a valid `VAProtectedSessionID`. `struct_in_ptr` is also a
+        // SAFETY: `self` represents a valid `VAProtectedSessionID`. `struct_in_ptr` is also a
         // valid pointer to a `VAProtectedSessionExecuteBuffer` struct.
         unsafe {
             va_check!(bindings::vaCreateBuffer(
@@ -144,7 +145,7 @@ impl ProtectedSession {
 impl Drop for ProtectedSession {
     fn drop(&mut self) {
         self.detach().unwrap_or_else(|e| log::error!("vaDetachProtectedSession failed: {e}"));
-        // Safe because `self` represents a valid `VAProtectedSessionID`.
+        // SAFETY: `self` represents a valid `VAProtectedSessionID`.
         unsafe { va_check!(bindings::vaDestroyProtectedSession(self.display.handle(), self.id)) }
             .unwrap_or_else(|e| log::error!("vaDestroyProtectedSession failed: {e}"));
     }
@@ -202,11 +203,11 @@ impl<'a> ProtectedSessionExecuteBuffer<'a> {
     pub fn map(&'a self) -> Result<MappedProtectedSessionExecuteBuffer<'a>, VaError> {
         let mut addr = std::ptr::null_mut();
 
-        // Safe because `self` holds a valid buffer ID and we check the return value. `addr`
-        // is also a valid pointer.
+        // SAFETY: `self` holds a valid buffer ID and we check the return value. `addr` is also a
+        // valid pointer.
         unsafe { va_check!(bindings::vaMapBuffer(self.display.handle(), self.id(), &mut addr)) }?;
 
-        // Safe because the trusted VA-API video driver returns a valid pointer to a
+        // SAFETY: The trusted VA-API video driver returns a valid pointer to a
         // `VAProtectedSessionExecuteBuffer` struct when `vaMapBuffer()` is successful.
         let buffer = unsafe { *(addr as *const bindings::VAProtectedSessionExecuteBuffer) };
         Ok(MappedProtectedSessionExecuteBuffer { buffer, source: self })
@@ -215,7 +216,7 @@ impl<'a> ProtectedSessionExecuteBuffer<'a> {
 
 impl Drop for ProtectedSessionExecuteBuffer<'_> {
     fn drop(&mut self) {
-        // Safe because `display` is a valid display handle and `buffer_id` is a valid buffer ID.
+        // SAFETY: `display` is a valid display handle and `buffer_id` is a valid buffer ID.
         let status =
             unsafe { va_check!(bindings::vaDestroyBuffer(self.display.handle(), self.buffer_id,)) };
 
@@ -247,7 +248,7 @@ impl<'a> MappedProtectedSessionExecuteBuffer<'a> {
 
 impl<'a> Drop for MappedProtectedSessionExecuteBuffer<'a> {
     fn drop(&mut self) {
-        // Safe because `display` is a valid display handle and `source` holds a valid buffer ID.
+        // SAFETY: `display` is a valid display handle and `source` holds a valid buffer ID.
         let status = unsafe {
             va_check!(bindings::vaUnmapBuffer(self.source.display.handle(), self.source.id()))
         };

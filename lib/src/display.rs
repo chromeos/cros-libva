@@ -105,7 +105,7 @@ impl Display {
             .open(path.as_ref())
             .map_err(OpenDrmDisplayError::DeviceOpen)?;
 
-        // Safe because fd represents a valid file descriptor and the pointer is checked for
+        // SAFETY: `file` holds a valid file descriptor and the returned pointer is checked for
         // NULL afterwards.
         let display = unsafe { bindings::vaGetDisplayDRM(file.as_raw_fd()) };
         if display.is_null() {
@@ -114,8 +114,8 @@ impl Display {
 
         let mut major = 0i32;
         let mut minor = 0i32;
-        // Safe because we ensure that the display is valid (i.e not NULL) before calling
-        // vaInitialize. The File will close the DRM fd on drop.
+        // SAFETY: We ensure that `display` is valid (i.e. not NULL) before calling
+        // `vaInitialize`. The `File` will close the DRM fd on drop.
         unsafe { va_check!(bindings::vaInitialize(display, &mut major, &mut minor)) }
             .map(|()| Rc::new(Self { handle: display, drm_file: file }))
             .map_err(OpenDrmDisplayError::VaInitialize)
@@ -145,11 +145,11 @@ impl Display {
 
     /// Queries supported profiles by this display by wrapping `vaQueryConfigProfiles`.
     pub fn query_config_profiles(&self) -> Result<Vec<bindings::VAProfile::Type>, VaError> {
-        // Safe because `self` represents a valid VADisplay.
+        // SAFETY: `self` represents a valid VADisplay.
         let mut max_num_profiles = unsafe { bindings::vaMaxNumProfiles(self.handle) };
         let mut profiles = Vec::with_capacity(max_num_profiles as usize);
 
-        // Safe because `self` represents a valid `VADisplay` and the vector has `max_num_profiles`
+        // SAFETY: `self` represents a valid `VADisplay` and the vector has `max_num_profiles`
         // as capacity.
         unsafe {
             va_check!(bindings::vaQueryConfigProfiles(
@@ -159,8 +159,8 @@ impl Display {
             ))
         }?;
 
-        // Safe because `profiles` is allocated with a `max_num_profiles` capacity and
-        // `vaQueryConfigProfiles` wrote the actual number of profiles to `max_num_entrypoints`.
+        // SAFETY: `profiles` is allocated with a `max_num_profiles` capacity and
+        // `vaQueryConfigProfiles` wrote the actual number of profiles to `max_num_profiles`.
         unsafe {
             profiles.set_len(max_num_profiles as usize);
         };
@@ -175,14 +175,15 @@ impl Display {
     /// implementer. e.g. for the Intel GMA500 implementation, an example would be: `Intel GMA500 -
     /// 2.0.0.32L.0005`.
     pub fn query_vendor_string(&self) -> std::result::Result<String, &'static str> {
-        // Safe because `self` represents a valid VADisplay.
+        // SAFETY: `self` represents a valid VADisplay.
         let vendor_string = unsafe { bindings::vaQueryVendorString(self.handle) };
 
         if vendor_string.is_null() {
             return Err("vaQueryVendorString() returned NULL");
         }
 
-        // Safe because we check the whether the vendor_String pointer is NULL
+        // SAFETY: `vendor_string` was checked to be non-NULL and libva returns a valid
+        // null-terminated C string.
         Ok(unsafe { CStr::from_ptr(vendor_string) }.to_string_lossy().to_string())
     }
 
@@ -191,11 +192,11 @@ impl Display {
         &self,
         profile: bindings::VAProfile::Type,
     ) -> Result<Vec<bindings::VAEntrypoint::Type>, VaError> {
-        // Safe because `self` represents a valid VADisplay.
+        // SAFETY: `self` represents a valid VADisplay.
         let mut max_num_entrypoints = unsafe { bindings::vaMaxNumEntrypoints(self.handle) };
         let mut entrypoints = Vec::with_capacity(max_num_entrypoints as usize);
 
-        // Safe because `self` represents a valid VADisplay and the vector has `max_num_entrypoints`
+        // SAFETY: `self` represents a valid VADisplay and the vector has `max_num_entrypoints`
         // as capacity.
         unsafe {
             va_check!(bindings::vaQueryConfigEntrypoints(
@@ -206,9 +207,9 @@ impl Display {
             ))
         }?;
 
-        // Safe because `entrypoints` is allocated with a `max_num_entrypoints` capacity, and
+        // SAFETY: `entrypoints` is allocated with a `max_num_entrypoints` capacity, and
         // `vaQueryConfigEntrypoints` wrote the actual number of entrypoints to
-        // `max_num_entrypoints`
+        // `max_num_entrypoints`.
         unsafe {
             entrypoints.set_len(max_num_entrypoints as usize);
         }
@@ -227,7 +228,7 @@ impl Display {
         entrypoint: bindings::VAEntrypoint::Type,
         attributes: &mut [bindings::VAConfigAttrib],
     ) -> Result<(), VaError> {
-        // Safe because `self` represents a valid VADisplay. The slice length is passed to the C
+        // SAFETY: `self` represents a valid VADisplay. The slice length is passed to the C
         // function, so it is impossible to write past the end of the slice's storage by mistake.
         unsafe {
             va_check!(bindings::vaGetConfigAttributes(
@@ -317,11 +318,11 @@ impl Display {
 
     /// Returns available image formats for this display by wrapping around `vaQueryImageFormats`.
     pub fn query_image_formats(&self) -> Result<Vec<bindings::VAImageFormat>, VaError> {
-        // Safe because `self` represents a valid VADisplay.
+        // SAFETY: `self` represents a valid VADisplay.
         let mut num_image_formats = unsafe { bindings::vaMaxNumImageFormats(self.handle) };
         let mut image_formats = Vec::with_capacity(num_image_formats as usize);
 
-        // Safe because `self` represents a valid VADisplay. The `image_formats` vector is properly
+        // SAFETY: `self` represents a valid VADisplay. The `image_formats` vector is properly
         // initialized and a valid size is passed to the C function, so it is impossible to write
         // past the end of their storage by mistake.
         unsafe {
@@ -332,8 +333,8 @@ impl Display {
             ))
         }?;
 
-        // Safe because the C function will have written exactly `num_image_format` entries, which
-        // is known to be within the vector's capacity.
+        // SAFETY: The C function wrote exactly `num_image_formats` entries, which is known to be
+        // within the vector's capacity.
         unsafe {
             image_formats.set_len(num_image_formats as usize);
         }
@@ -344,7 +345,7 @@ impl Display {
 
 impl Drop for Display {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid VADisplay.
+        // SAFETY: `self` represents a valid VADisplay.
         unsafe {
             bindings::vaTerminate(self.handle);
             // The File will close the DRM fd on drop.
