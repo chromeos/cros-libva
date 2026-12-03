@@ -220,27 +220,6 @@ impl SliceParameterBufferVP9 {
     }
 }
 
-pub struct CodedBufferVP9Status(Box<bindings::VACodedBufferVP9Status>);
-
-impl CodedBufferVP9Status {
-    pub fn new(
-        base_qp_index: u16,
-        loop_filter_level: u8,
-        long_term_indication: u8,
-        next_frame_width: u16,
-        next_frame_height: u16,
-    ) -> Self {
-        Self(Box::new(bindings::VACodedBufferVP9Status {
-            base_qp_index,
-            loop_filter_level,
-            long_term_indication,
-            next_frame_width,
-            next_frame_height,
-            va_reserved: Default::default(),
-        }))
-    }
-}
-
 pub struct EncSequenceParameterBufferVP9(Box<bindings::VAEncSequenceParameterBufferVP9>);
 
 impl EncSequenceParameterBufferVP9 {
