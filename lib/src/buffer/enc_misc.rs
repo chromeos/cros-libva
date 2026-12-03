@@ -66,6 +66,7 @@ impl EncMiscParameterFrameRate {
 pub struct RcFlags(bindings::_VAEncMiscParameterRateControl__bindgen_ty_1);
 
 impl RcFlags {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         reset: u32,
         disable_frame_skip: u32,
@@ -106,6 +107,7 @@ pub struct EncMiscParameterRateControl(
 );
 
 impl EncMiscParameterRateControl {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         bits_per_second: u32,
         target_percentage: u32,

@@ -40,6 +40,7 @@ pub struct EncPictureParameterBufferJPEG(Box<bindings::VAEncPictureParameterBuff
 
 impl EncPictureParameterBufferJPEG {
     /// Creates the wrapper.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         reconstructed_picture: bindings::VASurfaceID,
         picture_width: u16,

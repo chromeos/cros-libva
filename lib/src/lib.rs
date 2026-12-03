@@ -123,7 +123,7 @@ mod tests {
 
         let offset = offsets[1] as usize;
         let pitch = pitches[1] as usize;
-        let uv_plane = data[offset..(offset + pitch * ((height + 1) / 2))]
+        let uv_plane = data[offset..(offset + pitch * height.div_ceil(2))]
             .chunks(pitch)
             .map(|line| &line[0..width]);
 
@@ -148,7 +148,7 @@ mod tests {
         let profile = bindings::VAProfile::VAProfileMPEG2Main;
         let entrypoints = display.query_config_entrypoints(profile).unwrap();
         assert!(!entrypoints.is_empty());
-        assert!(entrypoints.iter().any(|e| *e == bindings::VAEntrypoint::VAEntrypointVLD));
+        assert!(entrypoints.contains(&bindings::VAEntrypoint::VAEntrypointVLD));
 
         let format = bindings::VA_RT_FORMAT_YUV420;
         let width = 16u32;
@@ -177,7 +177,7 @@ mod tests {
             )
             .unwrap();
         let context = display
-            .create_context(&config, width, ((height + 15) / 16) * 16, Some(&surfaces), true)
+            .create_context(&config, width, height.div_ceil(16) * 16, Some(&surfaces), true)
             .unwrap();
 
         // The picture data is adapted from libva-utils at decode/mpeg2vldemo.cpp

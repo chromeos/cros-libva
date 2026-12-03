@@ -3,8 +3,8 @@
 // found in the LICENSE file.
 
 use regex::Regex;
+use std::env;
 use std::env::VarError;
-use std::env::{self};
 use std::fs::read_to_string;
 use std::path::{Path, PathBuf};
 
@@ -30,24 +30,29 @@ fn get_va_version(va_h_path: &str) -> (u32, u32) {
     const VERSION_REGEX_STRINGS: [&str; 2] =
         [r"#define VA_MAJOR_VERSION\s*[0-9]+", r"#define VA_MINOR_VERSION\s*[0-9]+"];
     let mut numbers: [u32; 2] = [0; 2];
-    for i in 0..2 {
-        let re = Regex::new(VERSION_REGEX_STRINGS[i]).unwrap();
+    let number_re = Regex::new(r"[0-9]+").unwrap();
+    for (num, regex_str) in numbers.iter_mut().zip(VERSION_REGEX_STRINGS) {
+        let re = Regex::new(regex_str).unwrap();
         let match_line = lines.clone().filter(|&s| re.is_match(s)).collect::<Vec<_>>();
-        assert_eq!(
-            match_line.len(),
-            1,
-            "unexpected match for {}: {:?}",
-            VERSION_REGEX_STRINGS[i],
-            match_line
-        );
-        let number_str = Regex::new(r"[0-9]+").unwrap().find(match_line[0]).unwrap().as_str();
-        numbers[i] = number_str.parse::<u32>().unwrap();
+        assert_eq!(match_line.len(), 1, "unexpected match for {}: {:?}", regex_str, match_line);
+        let number_str = number_re.find(match_line[0]).unwrap().as_str();
+        *num = number_str.parse::<u32>().unwrap();
     }
 
     (numbers[0], numbers[1])
 }
 
 fn main() {
+    // Declare the custom `libva_*_or_higher` cfg flags emitted below so rustc's
+    // `unexpected_cfgs` lint recognizes them even when not set (e.g. on older libva
+    // versions or during `cargo doc`).
+    println!("cargo::rustc-check-cfg=cfg(libva_1_23_or_higher)");
+    println!("cargo::rustc-check-cfg=cfg(libva_1_22_or_higher)");
+    println!("cargo::rustc-check-cfg=cfg(libva_1_21_or_higher)");
+    println!("cargo::rustc-check-cfg=cfg(libva_1_20_or_higher)");
+    println!("cargo::rustc-check-cfg=cfg(libva_1_19_or_higher)");
+    println!("cargo::rustc-check-cfg=cfg(libva_1_16_or_higher)");
+
     // Do not require dependencies when generating docs.
     if std::env::var("CARGO_DOC").is_ok() || std::env::var("DOCS_RS").is_ok() {
         return;
@@ -56,9 +61,8 @@ fn main() {
     let va_h_path = env::var(CROS_LIBVA_H_PATH_ENV)
         .or_else(|e| {
             if let VarError::NotPresent = e {
-                let libva_library = pkg_config::probe_library("libva");
-                match libva_library {
-                    Ok(_) => Ok(libva_library.unwrap().include_paths[0]
+                match pkg_config::probe_library("libva") {
+                    Ok(libva_library) => Ok(libva_library.include_paths[0]
                         .clone()
                         .into_os_string()
                         .into_string()
@@ -119,9 +123,7 @@ fn main() {
     if std::env::var("CARGO_FEATURE_INTEL_PROTECTED_CONTENT_HEADERS").is_ok() {
         println!("cargo:warning=Building with intel protected content headers!");
         bindings_builder = bindings_builder.clang_arg("-DINTEL_PROTECTED_CONTENT_HEADERS");
-        let va_p_h_path_env = env::var(CROS_LIBVA_PROTECTED_CONTENT_H_PATH_ENV);
-        if va_p_h_path_env.is_ok() {
-            let va_p_h_path = va_p_h_path_env.unwrap();
+        if let Ok(va_p_h_path) = env::var(CROS_LIBVA_PROTECTED_CONTENT_H_PATH_ENV) {
             bindings_builder = bindings_builder.clang_arg(format!("-I{}", va_p_h_path));
         }
     }

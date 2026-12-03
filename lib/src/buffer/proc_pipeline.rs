@@ -5,7 +5,7 @@
 //! Wrappers around `VAProcPipeline` types.
 
 use crate::bindings;
-use std::{marker::PhantomData, ptr};
+use std::ptr;
 
 /// Wrapper over the `VABlendState` ffi type.
 pub struct BlendState(bindings::VABlendState);
@@ -165,7 +165,8 @@ impl ProcPipelineParameterBuffer {
             blend_state: slf
                 .blend_state
                 .as_deref()
-                .map_or(ptr::null(), |b| b.as_ptr() as *const bindings::VABlendState),
+                .and_then(|b| b.first())
+                .map_or(ptr::null(), |b| &b.0 as *const bindings::VABlendState),
             mirror_state,
             additional_outputs: slf
                 .additional_outputs

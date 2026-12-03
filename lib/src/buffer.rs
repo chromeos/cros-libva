@@ -514,8 +514,8 @@ impl Drop for Buffer {
             va_check!(bindings::vaDestroyBuffer(self.context.display().handle(), self.id,))
         };
 
-        if status.is_err() {
-            error!("vaDestroyBuffer failed: {}", status.unwrap_err());
+        if let Err(e) = status {
+            error!("vaDestroyBuffer failed: {e}");
         }
     }
 }
@@ -846,8 +846,8 @@ impl<'p> Drop for MappedCodedBuffer<'p> {
             ))
         };
 
-        if status.is_err() {
-            error!("vaUnmapBuffer failed: {}", status.unwrap_err());
+        if let Err(e) = status {
+            error!("vaUnmapBuffer failed: {e}");
         }
     }
 }

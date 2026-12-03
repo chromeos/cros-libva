@@ -9,13 +9,10 @@ use std::ptr;
 use std::rc::Rc;
 use std::slice;
 
-use log;
-
 use crate::Config;
 use crate::Context;
 use crate::VaError;
 use crate::bindings;
-use crate::buffer::Buffer;
 use crate::display::Display;
 use crate::va_check;
 
@@ -140,13 +137,7 @@ impl ProtectedSession {
             ))
         }?;
 
-        Ok(ProtectedSessionExecuteBuffer::new(
-            self.display.clone(),
-            execute_buffer_struct_in,
-            buffer_id,
-            input,
-            output,
-        ))
+        Ok(ProtectedSessionExecuteBuffer::new(self.display.clone(), buffer_id, input, output))
     }
 }
 
@@ -162,7 +153,8 @@ impl Drop for ProtectedSession {
 /// Wrapper over the `VAProtectedSessionBuffer` ffi type.
 pub struct ProtectedSessionBuffer<'a> {
     c_params: bindings::VAProtectedSessionBuffer,
-    data: &'a [u8],
+    /// Keeps the backing slice borrowed for the lifetime of `c_params.data`.
+    _data: &'a [u8],
 }
 
 impl<'a> ProtectedSessionBuffer<'a> {
@@ -174,7 +166,7 @@ impl<'a> ProtectedSessionBuffer<'a> {
                 data: if data.is_empty() { ptr::null_mut() } else { data.as_ptr() as *mut _ },
                 va_reserved: Default::default(),
             },
-            data,
+            _data: data,
         }
     }
 }
@@ -182,22 +174,22 @@ impl<'a> ProtectedSessionBuffer<'a> {
 /// A buffer to be passed to `ProtectedSession::execute`.
 pub struct ProtectedSessionExecuteBuffer<'a> {
     display: Rc<Display>,
-    c_params: bindings::VAProtectedSessionExecuteBuffer,
     buffer_id: bindings::VABufferID,
-    input: ProtectedSessionBuffer<'a>,
-    output: ProtectedSessionBuffer<'a>,
+    /// Keeps the input buffer data alive until this execute buffer is destroyed.
+    _input: ProtectedSessionBuffer<'a>,
+    /// Keeps the output buffer data alive until this execute buffer is destroyed.
+    _output: ProtectedSessionBuffer<'a>,
 }
 
 impl<'a> ProtectedSessionExecuteBuffer<'a> {
     /// Creates a new `ProtectedSessionExecuteBuffer`.
     fn new(
         display: Rc<Display>,
-        c_params: bindings::VAProtectedSessionExecuteBuffer,
         buffer_id: bindings::VABufferID,
         input: ProtectedSessionBuffer<'a>,
         output: ProtectedSessionBuffer<'a>,
     ) -> Self {
-        Self { display, c_params, buffer_id, input, output }
+        Self { display, buffer_id, _input: input, _output: output }
     }
 
     /// Returns the ID of this buffer.

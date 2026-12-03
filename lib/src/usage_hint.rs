@@ -4,7 +4,7 @@
 
 use crate::bindings;
 
-use std::ops::{BitAnd, BitOr, BitXor, Not};
+use std::ops::{BitAnd, BitOr, Not};
 
 /// Gives the driver a hint of intended usage to optimize allocation (e.g. tiling).
 #[derive(Debug, Clone, Copy)]

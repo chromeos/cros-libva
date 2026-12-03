@@ -569,6 +569,7 @@ impl SliceParameterBufferAV1 {
 pub struct AV1EncSeqFields(bindings::_VAEncSequenceParameterBufferAV1__bindgen_ty_1);
 
 impl AV1EncSeqFields {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         still_picture: bool,
         use_128x128_superblock: bool,
@@ -605,7 +606,10 @@ impl AV1EncSeqFields {
         let enable_restoration = enable_restoration as u32;
         let subsampling_x = subsampling_x as u32;
         let subsampling_y = subsampling_y as u32;
+        #[cfg(libva_1_19_or_higher)]
         let mono_chrome = mono_chrome as u32;
+        #[cfg(not(libva_1_19_or_higher))]
+        let _ = mono_chrome;
 
         let _bitfield_1 =
             bindings::_VAEncSequenceParameterBufferAV1__bindgen_ty_1__bindgen_ty_1::new_bitfield_1(
@@ -644,6 +648,7 @@ impl AV1EncSeqFields {
 pub struct EncSequenceParameterBufferAV1(Box<bindings::VAEncSequenceParameterBufferAV1>);
 
 impl EncSequenceParameterBufferAV1 {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         seq_profile: u8,
         seq_level_idx: u8,
@@ -656,6 +661,8 @@ impl EncSequenceParameterBufferAV1 {
         order_hint_bits_minus_1: u8,
     ) -> Self {
         let seq_fields = seq_fields.0;
+        #[cfg(not(libva_1_16_or_higher))]
+        let _ = hierarchical_flag;
 
         Self(Box::new(bindings::_VAEncSequenceParameterBufferAV1 {
             seq_profile,
@@ -714,6 +721,7 @@ impl RefFrameCtrlAV1 {
 pub struct AV1EncPictureFlags(bindings::_VAEncPictureParameterBufferAV1__bindgen_ty_1);
 
 impl AV1EncPictureFlags {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         frame_type: u32,
         error_resilient_mode: bool,
@@ -747,6 +755,8 @@ impl AV1EncPictureFlags {
         let allow_screen_content_tools = allow_screen_content_tools as u32;
         #[cfg(libva_1_21_or_higher)]
         let force_integer_mv = force_integer_mv as u32;
+        #[cfg(not(libva_1_21_or_higher))]
+        let _ = (allow_screen_content_tools, force_integer_mv);
 
         let _bitfield_1 = {
             bindings::_VAEncPictureParameterBufferAV1__bindgen_ty_1__bindgen_ty_1::new_bitfield_1(
@@ -837,6 +847,7 @@ impl AV1EncQMatrixFlags {
 pub struct AV1EncModeControlFlags(bindings::_VAEncPictureParameterBufferAV1__bindgen_ty_4);
 
 impl AV1EncModeControlFlags {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         delta_q_present: bool,
         delta_q_res: u32,
@@ -1008,6 +1019,7 @@ impl AV1EncTileGroupObuHdrInfo {
 pub struct EncPictureParameterBufferAV1(Box<bindings::VAEncPictureParameterBufferAV1>);
 
 impl EncPictureParameterBufferAV1 {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         frame_width_minus_1: u16,
         frame_height_minus_1: u16,
@@ -1076,6 +1088,8 @@ impl EncPictureParameterBufferAV1 {
         let loop_restoration_flags = loop_restoration_flags.0;
         let wm = wm.map(|e| e.0);
         let tile_group_obu_hdr_info = tile_group_obu_hdr_info.0;
+        #[cfg(not(libva_1_19_or_higher))]
+        let _ = hierarchical_level_plus1;
 
         Self(Box::new(bindings::_VAEncPictureParameterBufferAV1 {
             frame_width_minus_1,

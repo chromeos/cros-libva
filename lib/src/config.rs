@@ -176,7 +176,7 @@ impl Config {
         &self,
     ) -> Result<Vec<bindings::VAConfigAttrib>, QueryConfigAttributesError> {
         // Safe because `self` represents a valid `VADisplay`.
-        let mut max_num_config_attributes: usize =
+        let max_num_config_attributes: usize =
             unsafe { bindings::vaMaxNumConfigAttributes(self.display.handle()) }.try_into()?;
 
         let mut profile = bindings::VAProfile::VAProfileNone;
@@ -213,8 +213,8 @@ impl Drop for Config {
         let status =
             unsafe { va_check!(bindings::vaDestroyConfig(self.display.handle(), self.id)) };
 
-        if status.is_err() {
-            error!("vaDestroyConfig failed: {}", status.unwrap_err());
+        if let Err(e) = status {
+            error!("vaDestroyConfig failed: {e}");
         }
     }
 }
