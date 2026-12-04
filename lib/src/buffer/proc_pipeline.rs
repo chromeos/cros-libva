@@ -5,7 +5,7 @@
 //! Wrappers around `VAProcPipeline` types.
 
 use crate::bindings;
-use std::{marker::PhantomData, ptr};
+use std::ptr;
 
 /// Wrapper over the `VABlendState` ffi type.
 pub struct BlendState(bindings::VABlendState);
@@ -13,12 +13,7 @@ pub struct BlendState(bindings::VABlendState);
 impl BlendState {
     /// Creates the bindgen field
     pub fn new(flags: u32, global_alpha: f32, min_luma: f32, max_luma: f32) -> Self {
-        Self(bindings::VABlendState {
-            flags,
-            global_alpha,
-            min_luma,
-            max_luma,
-        })
+        Self(bindings::VABlendState { flags, global_alpha, min_luma, max_luma })
     }
 }
 
@@ -52,17 +47,36 @@ impl Default for ProcColorProperties {
 }
 
 /// Wrapper over the `VAHdrMetaData` ffi type.
-pub struct HdrMetaData(bindings::VAHdrMetaData);
+pub struct HdrMetaData {
+    inner: bindings::VAHdrMetaData,
+    // Backing storage for `inner.metadata`; must outlive `inner`.
+    _metadata: Vec<u8>,
+}
 
-impl<'a> HdrMetaData {
+impl HdrMetaData {
     /// Creates the bindgen field
-    pub fn new(metadata_type: u32, metadata: Option<&'a [u8]>, metadata_size: u32) -> Self {
-        Self(bindings::VAHdrMetaData {
-            metadata_type: metadata_type as _,
-            metadata: metadata.map_or(ptr::null_mut(), |f| f.as_ptr() as *mut _),
-            metadata_size,
-            reserved: Default::default(),
-        })
+    ///
+    /// `metadata_size` is derived from metadata.len().
+    pub fn new(metadata_type: u32, metadata: Vec<u8>) -> Self {
+        let (ptr, size) = if metadata.is_empty() {
+            (ptr::null_mut(), 0)
+        } else {
+            (
+                metadata.as_ptr() as *mut _,
+                u32::try_from(metadata.len())
+                    .expect("HDR metadata size must be less than u32::MAX"),
+            )
+        };
+
+        Self {
+            inner: bindings::VAHdrMetaData {
+                metadata_type: metadata_type as _,
+                metadata: ptr,
+                metadata_size: size,
+                reserved: Default::default(),
+            },
+            _metadata: metadata,
+        }
     }
 }
 
@@ -135,41 +149,30 @@ impl ProcPipelineParameterBuffer {
             output_color_standard: output_color_standard as _,
             pipeline_flags,
             filter_flags,
-            filters: slf
-                .filters
-                .as_deref()
-                .map_or(ptr::null_mut(), |f| f.as_ptr() as *mut _),
+            filters: slf.filters.as_deref().map_or(ptr::null_mut(), |f| f.as_ptr() as *mut _),
             num_filters: slf.filters.as_ref().map_or(0, |f| f.len() as u32),
             forward_references: slf
                 .forward_references
                 .as_deref()
                 .map_or(ptr::null_mut(), |r| r.as_ptr() as *mut _),
-            num_forward_references: slf
-                .forward_references
-                .as_ref()
-                .map_or(0, |f| f.len() as u32),
+            num_forward_references: slf.forward_references.as_ref().map_or(0, |f| f.len() as u32),
             backward_references: slf
                 .backward_references
                 .as_deref()
                 .map_or(ptr::null_mut(), |r| r.as_ptr() as *mut _),
-            num_backward_references: slf
-                .backward_references
-                .as_ref()
-                .map_or(0, |b| b.len() as u32),
+            num_backward_references: slf.backward_references.as_ref().map_or(0, |b| b.len() as u32),
             rotation_state,
             blend_state: slf
                 .blend_state
                 .as_deref()
-                .map_or(ptr::null(), |b| b.as_ptr() as *const bindings::VABlendState),
+                .and_then(|b| b.first())
+                .map_or(ptr::null(), |b| &b.0 as *const bindings::VABlendState),
             mirror_state,
             additional_outputs: slf
                 .additional_outputs
                 .as_deref()
                 .map_or(ptr::null_mut(), |a| a.as_ptr() as *mut _),
-            num_additional_outputs: slf
-                .additional_outputs
-                .as_ref()
-                .map_or(0, |a| a.len() as u32),
+            num_additional_outputs: slf.additional_outputs.as_ref().map_or(0, |a| a.len() as u32),
             input_surface_flag,
             output_surface_flag,
             input_color_properties: input_color_properties.0,
@@ -178,9 +181,8 @@ impl ProcPipelineParameterBuffer {
             output_hdr_metadata: slf
                 .output_hdr_metadata
                 .as_deref()
-                .map_or(ptr::null_mut(), |o| {
-                    o.as_ptr() as *mut bindings::VAHdrMetaData
-                }),
+                .and_then(|o| o.first())
+                .map_or(ptr::null_mut(), |h| &h.inner as *const _ as *mut bindings::VAHdrMetaData),
             va_reserved: Default::default(),
         });
 

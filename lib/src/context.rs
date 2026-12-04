@@ -6,16 +6,16 @@ use std::rc::Rc;
 
 use log::error;
 
-use crate::bindings;
-use crate::buffer::Buffer;
-use crate::buffer::BufferType;
-use crate::display::Display;
-use crate::va_check;
 use crate::Config;
 use crate::EncCodedBuffer;
 use crate::Surface;
 use crate::SurfaceMemoryDescriptor;
 use crate::VaError;
+use crate::bindings;
+use crate::buffer::Buffer;
+use crate::buffer::BufferType;
+use crate::display::Display;
+use crate::va_check;
 
 /// A VA context for a particular [`Display`].
 pub struct Context {
@@ -35,22 +35,18 @@ impl Context {
         progressive: bool,
     ) -> Result<Rc<Self>, VaError> {
         let mut context_id = 0;
-        let flags = if progressive {
-            bindings::VA_PROGRESSIVE as i32
-        } else {
-            0
-        };
+        let flags = if progressive { bindings::VA_PROGRESSIVE as i32 } else { 0 };
 
         let mut render_targets = match surfaces {
             Some(surfaces) => Surface::as_id_vec(surfaces),
             None => Default::default(),
         };
 
-        // Safe because `self` represents a valid VADisplay and render_targets
-        // and ntargets are properly initialized. Note that render_targets==NULL
-        // is valid so long as ntargets==0.
-        va_check(unsafe {
-            bindings::vaCreateContext(
+        // SAFETY: `display` represents a valid VADisplay and `render_targets` and `ntargets` are
+        // properly initialized. Note that `render_targets == NULL` is valid so long as
+        // `ntargets == 0`.
+        unsafe {
+            va_check!(bindings::vaCreateContext(
                 display.handle(),
                 config.id(),
                 coded_width as i32,
@@ -59,13 +55,10 @@ impl Context {
                 render_targets.as_mut_ptr(),
                 render_targets.len() as i32,
                 &mut context_id,
-            )
-        })?;
+            ))
+        }?;
 
-        Ok(Rc::new(Self {
-            display,
-            id: context_id,
-        }))
+        Ok(Rc::new(Self { display, id: context_id }))
     }
 
     /// Returns a shared reference to the [`Display`] used by this context.
@@ -91,6 +84,15 @@ impl Context {
         Buffer::new_borrowed(Rc::clone(self), type_)
     }
 
+    /// Create a slice data buffer of `capacity` bytes that can be refilled with
+    /// [`Buffer::write_slice_data`] and reused across pictures.
+    pub fn create_slice_data_buffer_with_capacity(
+        self: &Rc<Self>,
+        capacity: usize,
+    ) -> Result<Buffer, VaError> {
+        Buffer::new_slice_data_with_capacity(Rc::clone(self), capacity)
+    }
+
     /// Create a new buffer of type `type_`.
     pub fn create_enc_coded(self: &Rc<Self>, size: usize) -> Result<EncCodedBuffer, VaError> {
         EncCodedBuffer::new(Rc::clone(self), size)
@@ -99,12 +101,12 @@ impl Context {
 
 impl Drop for Context {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid VAContext.
+        // SAFETY: `self` represents a valid VAContext.
         let status =
-            va_check(unsafe { bindings::vaDestroyContext(self.display.handle(), self.id) });
+            unsafe { va_check!(bindings::vaDestroyContext(self.display.handle(), self.id)) };
 
-        if status.is_err() {
-            error!("vaDestroyContext failed: {}", status.unwrap_err());
+        if let Err(e) = status {
+            error!("vaDestroyContext failed: {e}");
         }
     }
 }

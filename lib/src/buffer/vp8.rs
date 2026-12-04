@@ -65,11 +65,7 @@ pub struct BoolCoderContextVPX(bindings::VABoolCoderContextVPX);
 impl BoolCoderContextVPX {
     /// Creates the wrapper
     pub fn new(range: u8, value: u8, count: u8) -> Self {
-        Self(bindings::VABoolCoderContextVPX {
-            range,
-            value,
-            count,
-        })
+        Self(bindings::VABoolCoderContextVPX { range, value, count })
     }
 }
 

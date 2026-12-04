@@ -3,17 +3,18 @@
 // found in the LICENSE file.
 
 use std::any::Any;
+use std::cmp::min;
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
 use std::os::raw::c_void;
 use std::rc::Rc;
 
-use crate::bindings;
-use crate::display::Display;
-use crate::va_check;
 use crate::UsageHint;
 use crate::VASurfaceID;
 use crate::VaError;
+use crate::bindings;
+use crate::display::Display;
+use crate::va_check;
 
 /// Trait describing a memory backing for surfaces.
 ///
@@ -41,6 +42,7 @@ pub enum MemoryType {
     V4L2 = bindings::VA_SURFACE_ATTRIB_MEM_TYPE_V4L2,
     UserPtr = bindings::VA_SURFACE_ATTRIB_MEM_TYPE_USER_PTR,
     DrmPrime2 = bindings::VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2,
+    DrmPrime3 = bindings::VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_3,
 }
 
 /// Used when we want the VA driver to allocate surface memory for us. In this case we don't need
@@ -62,6 +64,8 @@ impl private::Sealed for bindings::VASurfaceAttribExternalBuffers {}
 impl SurfaceExternalDescriptor for bindings::VASurfaceAttribExternalBuffers {}
 impl private::Sealed for bindings::VADRMPRIMESurfaceDescriptor {}
 impl SurfaceExternalDescriptor for bindings::VADRMPRIMESurfaceDescriptor {}
+impl private::Sealed for bindings::VADRMPRIME3SurfaceDescriptor {}
+impl SurfaceExternalDescriptor for bindings::VADRMPRIME3SurfaceDescriptor {}
 
 /// Trait allowing to import an external memory source to use with a surface by setting the
 /// `VASurfaceAttribMemoryType` and `VASurfaceAttribExternalBuffers` attributes.
@@ -84,12 +88,8 @@ where
     fn add_attrs(&mut self, attrs: &mut Vec<bindings::VASurfaceAttrib>) -> Option<Box<dyn Any>> {
         let mut desc = Box::new(self.va_surface_attribute());
 
-        attrs.push(bindings::VASurfaceAttrib::new_memory_type(
-            Self::MEMORY_TYPE,
-        ));
-        attrs.push(bindings::VASurfaceAttrib::new_buffer_descriptor(
-            desc.as_mut(),
-        ));
+        attrs.push(bindings::VASurfaceAttrib::new_memory_type(Self::MEMORY_TYPE));
+        attrs.push(bindings::VASurfaceAttrib::new_buffer_descriptor(desc.as_mut()));
 
         Some(desc)
     }
@@ -220,14 +220,14 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
             let mut _va_desc = descriptor.add_attrs(&mut attrs);
             let mut surface_id: VASurfaceID = 0;
 
-            // Safe because `self` represents a valid VADisplay. The `surface` and `attrs` vectors are
-            // properly initialized and valid sizes are passed to the C function, so it is impossible to
-            // write past the end of their storage by mistake.
+            // SAFETY: `display` represents a valid VADisplay. The `surface_id` and `attrs` are
+            // properly initialized and valid sizes are passed to the C function, so it is
+            // impossible to write past the end of their storage by mistake.
             //
             // Also all the pointers in `attrs` are pointing to valid objects that haven't been
             // moved or destroyed.
-            match va_check(unsafe {
-                bindings::vaCreateSurfaces(
+            match unsafe {
+                va_check!(bindings::vaCreateSurfaces(
                     display.handle(),
                     rt_format,
                     width,
@@ -236,8 +236,8 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
                     1,
                     attrs.as_mut_ptr(),
                     attrs.len() as u32,
-                )
-            }) {
+                ))
+            } {
                 Ok(()) => surfaces.push(Self {
                     display: Rc::clone(&display),
                     id: surface_id,
@@ -262,8 +262,8 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
     /// Upon return it
     /// is safe to use the render target for a different picture.
     pub fn sync(&self) -> Result<(), VaError> {
-        // Safe because `self` represents a valid VASurface.
-        va_check(unsafe { bindings::vaSyncSurface(self.display.handle(), self.id) })
+        // SAFETY: `self` represents a valid VASurface.
+        unsafe { va_check!(bindings::vaSyncSurface(self.display.handle(), self.id)) }
     }
 
     /// Convenience function to return a VASurfaceID vector. Useful to interface with the C API
@@ -275,10 +275,10 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
     /// Wrapper over `vaQuerySurfaceStatus` to find out any pending ops on the render target.
     pub fn query_status(&self) -> Result<bindings::VASurfaceStatus::Type, VaError> {
         let mut status: bindings::VASurfaceStatus::Type = 0;
-        // Safe because `self` represents a valid VASurface.
-        va_check(unsafe {
-            bindings::vaQuerySurfaceStatus(self.display.handle(), self.id, &mut status)
-        })?;
+        // SAFETY: `self` represents a valid VASurface.
+        unsafe {
+            va_check!(bindings::vaQuerySurfaceStatus(self.display.handle(), self.id, &mut status,))
+        }?;
 
         Ok(status)
     }
@@ -286,20 +286,20 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
     pub fn query_error(&self) -> Result<Vec<SurfaceDecodeMBError>, VaError> {
         let mut raw: *const bindings::VASurfaceDecodeMBErrors = std::ptr::null();
 
-        // Safe because `self` represents a valid VASurface.
-        va_check(unsafe {
-            bindings::vaQuerySurfaceError(
+        // SAFETY: `self` represents a valid VASurface.
+        unsafe {
+            va_check!(bindings::vaQuerySurfaceError(
                 self.display.handle(),
                 self.id,
                 bindings::VA_STATUS_ERROR_DECODING_ERROR as i32,
                 (&mut raw) as *mut _ as *mut _,
-            )
-        })?;
+            ))
+        }?;
 
         let mut errors = vec![];
 
         while !raw.is_null() {
-            // Safe because raw is a valid pointer
+            // SAFETY: `raw` is non-null and points to an entry in the driver-returned array.
             let error = unsafe { *raw };
             if error.status == -1 {
                 break;
@@ -316,7 +316,8 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
                         error.decode_error_type
                     );
 
-                    // Safe because status != -1
+                    // SAFETY: `vaQuerySurfaceError` returns a `-1`-terminated array, and
+                    // `error.status != -1` so the next element is within bounds.
                     raw = unsafe { raw.offset(1) };
                     continue;
                 }
@@ -329,7 +330,8 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
                 num_mb: error.num_mb,
             });
 
-            // Safe because status != -1
+            // SAFETY: `vaQuerySurfaceError` returns a `-1`-terminated array, and
+            // `error.status != -1` so the next element is within bounds.
             raw = unsafe { raw.offset(1) };
         }
 
@@ -350,27 +352,30 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
     pub fn export_prime(&self) -> Result<DrmPrimeSurfaceDescriptor, VaError> {
         let mut desc: bindings::VADRMPRIMESurfaceDescriptor = Default::default();
 
-        va_check(unsafe {
-            bindings::vaExportSurfaceHandle(
+        // SAFETY: The pointer `desc` is passed to a trusted VA-API video driver and the driver
+        // fills the output to the pointer. The output doesn't reference anything which is managed
+        // by the driver side.
+        unsafe {
+            va_check!(bindings::vaExportSurfaceHandle(
                 self.display.handle(),
                 self.id(),
                 bindings::VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2,
                 bindings::VA_EXPORT_SURFACE_READ_ONLY | bindings::VA_EXPORT_SURFACE_COMPOSED_LAYERS,
                 &mut desc as *mut _ as *mut c_void,
-            )
-        })?;
+            ))
+        }?;
 
         // We do not use a `From<VADRMPRIMESurfaceDescriptor>` implementation as this would allow
         // to create "safe" descriptors outside of this method and thus from made up values,
         // violating the safety guarantee that our FDs are legit.
 
-        let objects = (0..desc.num_objects as usize)
-            // Make sure we don't go out of bounds.
-            .take(4)
-            .map(|i| desc.objects[i])
+        let objects = desc
+            .objects
+            .iter()
+            .take(min(4, desc.num_objects as usize))
             .map(|o| {
                 DrmPrimeSurfaceDescriptorObject {
-                    // Safe because `o.fd` is a valid file descriptor returned by
+                    // SAFETY: `o.fd` is a valid file descriptor returned by
                     // `vaExportSurfaceHandle`.
                     fd: unsafe { OwnedFd::from_raw_fd(o.fd) },
                     size: o.size,
@@ -379,10 +384,10 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
             })
             .collect();
 
-        let layers = (0..desc.num_layers as usize)
-            // Make sure we don't go out of bounds.
-            .take(4)
-            .map(|i| desc.layers[i])
+        let layers = desc
+            .layers
+            .iter()
+            .take(min(4, desc.num_layers as usize))
             .map(|l| DrmPrimeSurfaceDescriptorLayer {
                 drm_format: l.drm_format,
                 num_planes: l.num_planes,
@@ -405,6 +410,65 @@ impl<D: SurfaceMemoryDescriptor> Surface<D> {
             layers,
         })
     }
+
+    /// Returns a DRMPRIME3 descriptor for this surface.
+    pub fn export_prime3(&self) -> Result<DrmPrime3SurfaceDescriptor, VaError> {
+        let mut desc: bindings::VADRMPRIME3SurfaceDescriptor = Default::default();
+        // SAFETY: The pointer `desc` is passed to a trusted VA-API video driver and the driver
+        // fills the output to the pointer. The output doesn't reference anything which is managed
+        // by the driver side.
+        unsafe {
+            va_check!(bindings::vaExportSurfaceHandle(
+                self.display.handle(),
+                self.id(),
+                bindings::VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_3,
+                bindings::VA_EXPORT_SURFACE_READ_ONLY | bindings::VA_EXPORT_SURFACE_COMPOSED_LAYERS,
+                &mut desc as *mut _ as *mut c_void,
+            ))
+        }?;
+
+        let objects = desc
+            .objects
+            .iter()
+            .take(min(4, desc.num_objects as usize))
+            .map(|o| {
+                DrmPrimeSurfaceDescriptorObject {
+                    // SAFETY: `o.fd` is a valid file descriptor returned by
+                    // `vaExportSurfaceHandle`.
+                    fd: unsafe { OwnedFd::from_raw_fd(o.fd) },
+                    size: o.size,
+                    drm_format_modifier: o.drm_format_modifier,
+                }
+            })
+            .collect();
+
+        let layers = desc
+            .layers
+            .iter()
+            .take(min(4, desc.num_layers as usize))
+            .map(|l| DrmPrimeSurfaceDescriptorLayer {
+                drm_format: l.drm_format,
+                num_planes: l.num_planes,
+                object_index: [
+                    l.object_index[0] as u8,
+                    l.object_index[1] as u8,
+                    l.object_index[2] as u8,
+                    l.object_index[3] as u8,
+                ],
+                offset: l.offset,
+                pitch: l.pitch,
+            })
+            .collect();
+
+        Ok(DrmPrime3SurfaceDescriptor {
+            fourcc: desc.fourcc,
+            width: desc.width,
+            height: desc.height,
+            objects,
+            layers,
+            flags: desc.flags,
+        })
+    }
 }
 
 impl<D: SurfaceMemoryDescriptor> AsRef<D> for Surface<D> {
@@ -421,7 +485,7 @@ impl<D: SurfaceMemoryDescriptor> AsMut<D> for Surface<D> {
 
 impl<D: SurfaceMemoryDescriptor> Drop for Surface<D> {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid VASurface.
+        // SAFETY: `self` represents a valid VASurface.
         unsafe { bindings::vaDestroySurfaces(self.display.handle(), &mut self.id, 1) };
     }
 }
@@ -449,4 +513,14 @@ pub struct DrmPrimeSurfaceDescriptor {
     pub height: u32,
     pub objects: Vec<DrmPrimeSurfaceDescriptorObject>,
     pub layers: Vec<DrmPrimeSurfaceDescriptorLayer>,
+}
+
+/// Safe wrapper around `VADRMPRIME3SurfaceDescriptor`.
+pub struct DrmPrime3SurfaceDescriptor {
+    pub fourcc: u32,
+    pub width: u32,
+    pub height: u32,
+    pub objects: Vec<DrmPrimeSurfaceDescriptorObject>,
+    pub layers: Vec<DrmPrimeSurfaceDescriptorLayer>,
+    pub flags: u32,
 }

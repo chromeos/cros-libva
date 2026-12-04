@@ -2,18 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::borrow::Borrow;
+use std::borrow::{Borrow, BorrowMut};
 use std::marker::PhantomData;
+use std::num::NonZero;
 use std::rc::Rc;
 
+use crate::Image;
+use crate::SurfaceMemoryDescriptor;
+use crate::VaError;
 use crate::bindings;
 use crate::buffer::Buffer;
 use crate::context::Context;
 use crate::surface::Surface;
 use crate::va_check;
-use crate::Image;
-use crate::SurfaceMemoryDescriptor;
-use crate::VaError;
 
 // Use the sealed trait pattern to make sure that new states are not created in caller code. More
 // information about the sealed trait pattern can be found at
@@ -153,59 +154,50 @@ impl<T> Picture<PictureNew, T> {
     where
         T: Borrow<Surface<D>>,
     {
-        // Safe because `self.inner.context` represents a valid VAContext and
-        // `self.inner.surface` represents a valid VASurface.
-        let res = va_check(unsafe {
-            bindings::vaBeginPicture(
+        // SAFETY: `self.inner.context` represents a valid VAContext and `self.inner.surface`
+        // represents a valid VASurface.
+        let res = unsafe {
+            va_check!(bindings::vaBeginPicture(
                 self.inner.context.display().handle(),
                 self.inner.context.id(),
                 self.surface().id(),
-            )
-        });
+            ))
+        };
 
-        res.map(|()| Picture {
-            inner: self.inner,
-            phantom: PhantomData,
-        })
+        res.map(|()| Picture { inner: self.inner, phantom: PhantomData })
     }
 }
 
 impl<T> Picture<PictureBegin, T> {
     /// Wrapper around `vaRenderPicture`.
     pub fn render(self) -> Result<Picture<PictureRender, T>, VaError> {
-        // Safe because `self.inner.context` represents a valid `VAContext` and `self.inner.surface`
-        // represents a valid `VASurface`. `buffers` point to a Rust struct and the vector length is
-        // passed to the C function, so it is impossible to write past the end of the vector's
+        // SAFETY: `self.inner.context` represents a valid `VAContext` and `self.inner.surface`
+        // represents a valid `VASurface`. `buffers` points to a Rust struct and the vector length
+        // is passed to the C function, so it is impossible to write past the end of the vector's
         // storage by mistake.
-        va_check(unsafe {
-            bindings::vaRenderPicture(
+        unsafe {
+            va_check!(bindings::vaRenderPicture(
                 self.inner.context.display().handle(),
                 self.inner.context.id(),
                 Buffer::as_id_vec(&self.inner.buffers).as_mut_ptr(),
                 self.inner.buffers.len() as i32,
-            )
-        })
-        .map(|()| Picture {
-            inner: self.inner,
-            phantom: PhantomData,
-        })
+            ))
+        }
+        .map(|()| Picture { inner: self.inner, phantom: PhantomData })
     }
 }
 
 impl<T> Picture<PictureRender, T> {
     /// Wrapper around `vaEndPicture`.
     pub fn end(self) -> Result<Picture<PictureEnd, T>, VaError> {
-        // Safe because `self.inner.context` represents a valid `VAContext`.
-        va_check(unsafe {
-            bindings::vaEndPicture(
+        // SAFETY: `self.inner.context` represents a valid `VAContext`.
+        unsafe {
+            va_check!(bindings::vaEndPicture(
                 self.inner.context.display().handle(),
                 self.inner.context.id(),
-            )
-        })
-        .map(|()| Picture {
-            inner: self.inner,
-            phantom: PhantomData,
-        })
+            ))
+        }
+        .map(|()| Picture { inner: self.inner, phantom: PhantomData })
     }
 }
 
@@ -220,10 +212,7 @@ impl<T> Picture<PictureEnd, T> {
         let res = self.surface().sync();
 
         match res {
-            Ok(()) => Ok(Picture {
-                inner: self.inner,
-                phantom: PhantomData,
-            }),
+            Ok(()) => Ok(Picture { inner: self.inner, phantom: PhantomData }),
             Err(e) => Err((e, self)),
         }
     }
@@ -233,6 +222,18 @@ impl<S: PictureState, T> Picture<S, T> {
     /// Returns the timestamp of this picture.
     pub fn timestamp(&self) -> u64 {
         self.inner.timestamp
+    }
+
+    /// Checks if a buffer of the given `type_` is attached to this picture.
+    pub fn has_buffer(&self, type_: bindings::VABufferType::Type) -> bool {
+        self.inner.buffers.iter().any(|b| b.buffer_type() == type_)
+    }
+
+    /// Removes and returns the buffers attached to this picture, in the order they were added,
+    /// instead of destroying them along with the picture. Useful to reuse a buffer for the next
+    /// picture once this one has been synced.
+    pub fn take_buffers(&mut self) -> Vec<Buffer> {
+        std::mem::take(&mut self.inner.buffers)
     }
 
     /// Returns a reference to the underlying `Surface`.
@@ -245,6 +246,19 @@ impl<S: PictureState, T> Picture<S, T> {
         T: Borrow<Surface<D>>,
     {
         self.as_ref().borrow()
+    }
+
+    pub fn surface_mut<D: SurfaceMemoryDescriptor>(&mut self) -> Result<&mut Surface<D>, VaError>
+    where
+        T: BorrowMut<Surface<D>>,
+    {
+        match Rc::get_mut(&mut self.inner.surface) {
+            Some(s) => Ok(s.borrow_mut()),
+            None => Err(VaError::non_va_func(
+                NonZero::new(bindings::VA_STATUS_ERROR_SURFACE_BUSY as i32)
+                    .expect("VA_STATUS_ERROR_SURFACE_BUSY is not zero"),
+            )),
+        }
     }
 }
 
@@ -275,28 +289,28 @@ impl<S: PictureReclaimableSurface, T> Picture<S, T> {
     /// Derived images are a direct view (i.e. without any copy) on the buffer content of the
     /// `Picture`. On the other hand, not all `Pictures` can be derived.
     pub fn derive_image<'a, D: SurfaceMemoryDescriptor + 'a>(
-        &'a self,
+        &'a mut self,
         visible_rect: (u32, u32),
     ) -> Result<Image<'a>, VaError>
     where
-        T: Borrow<Surface<D>>,
+        T: BorrowMut<Surface<D>>,
     {
-        Image::derive_from(self.surface(), visible_rect)
+        Image::derive_from(self.surface_mut()?, visible_rect)
     }
 
     /// Create new image from the `Picture` using `vaCreateImage` and `vaGetImage`.
     ///
     /// The image will contain a copy of the `Picture` in the desired `format` and `coded_resolution`.
     pub fn create_image<'a, D: SurfaceMemoryDescriptor + 'a>(
-        &'a self,
+        &'a mut self,
         format: bindings::VAImageFormat,
         coded_resolution: (u32, u32),
         visible_rect: (u32, u32),
     ) -> Result<Image<'a>, VaError>
     where
-        T: Borrow<Surface<D>>,
+        T: BorrowMut<Surface<D>>,
     {
-        Image::create_from(self.surface(), format, coded_resolution, visible_rect)
+        Image::create_from(self.surface_mut()?, format, coded_resolution, visible_rect)
     }
 }
 

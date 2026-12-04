@@ -2,19 +2,23 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+use std::num::NonZero;
 use std::rc::Rc;
 
-use crate::bindings;
-use crate::va_check;
 use crate::Display;
 use crate::Surface;
 use crate::SurfaceMemoryDescriptor;
 use crate::VaError;
+use crate::bindings;
+use crate::va_check;
 
 /// Wrapper around `VAImage` that is tied to the lifetime of a given `Picture`.
 ///
 /// An image is used to either get the surface data to client memory, or to copy image data in
 /// client memory to a surface.
+///
+/// Holding an Image<'a> keeps the originating `Surface` mutably borrowed until the `Image` is
+/// dropped, ensuring no other mapping or surface operation can alias the mapped buffer.
 pub struct Image<'a> {
     /// The display from which the image was created, so we can unmap it upon destruction.
     display: Rc<Display>,
@@ -22,8 +26,9 @@ pub struct Image<'a> {
     image: bindings::VAImage,
     /// The mapped surface data.
     ///
-    /// The lifetime also allows us to ensure that the `Surface` we have been created from
-    /// does not drop or get changed while we exist.
+    /// Tying this slice to `'a` from `&'a mut Surface<D>` guarantees exclusive access to the
+    /// underlying `Surface` (preventing drops, concurrent mappings, or writes) until `Drop`
+    /// unmaps and destroys the `VAImage`.
     data: &'a mut [u8],
     /// Whether the image was derived using the `vaDeriveImage` API or created using the
     /// `vaCreateImage` API.
@@ -44,27 +49,35 @@ impl<'a> Image<'a> {
     ///
     /// Returns an error if the mapping failed.
     fn new<D: SurfaceMemoryDescriptor>(
-        surface: &'a Surface<D>,
+        surface: &'a mut Surface<D>,
         image: bindings::VAImage,
         derived: bool,
         display_resolution: (u32, u32),
     ) -> Result<Self, VaError> {
+        if u32::from(image.width) < display_resolution.0
+            || u32::from(image.height) < display_resolution.1
+        {
+            // SAFETY: `surface.display().handle()` is a valid `VADisplay` (kept open by `Display`
+            // until drop) and `image` is a valid `VAImage` created by `derive_from`/`create_from`.
+            unsafe {
+                bindings::vaDestroyImage(surface.display().handle(), image.image_id);
+            }
+            return Err(VaError::non_va_func(
+                NonZero::new(bindings::VA_STATUS_ERROR_INVALID_PARAMETER as i32)
+                    .expect("VA_STATUS_ERROR_INVALID_PARAMETER is not zero"),
+            ));
+        }
+
         let mut addr = std::ptr::null_mut();
 
-        // Safe since `picture.inner.context` represents a valid `VAContext` and `image` has been
-        // successfully created at this point.
-        match va_check(unsafe {
-            bindings::vaMapBuffer(surface.display().handle(), image.buf, &mut addr)
-        }) {
+        // SAFETY: `surface` has a valid `VADisplay` and `image` has been successfully created at
+        // this point.
+        match unsafe {
+            va_check!(bindings::vaMapBuffer(surface.display().handle(), image.buf, &mut addr))
+        } {
             Ok(_) => {
-                // Assert that libva provided us with a coded resolution that is
-                // at least as large as `display_resolution`.
-                assert!(u32::from(image.width) >= display_resolution.0);
-                assert!(u32::from(image.height) >= display_resolution.1);
-
-                // Safe since `addr` points to data mapped onto our address space since we called
-                // `vaMapBuffer` above, which also guarantees that the data is valid for
-                // `image.data_size`.
+                // SAFETY: `addr` points to data mapped into our address space by `vaMapBuffer`
+                // above, which guarantees that the data is valid for `image.data_size` bytes.
                 let data =
                     unsafe { std::slice::from_raw_parts_mut(addr as _, image.data_size as usize) };
                 Ok(Image {
@@ -78,8 +91,8 @@ impl<'a> Image<'a> {
                 })
             }
             Err(e) => {
-                // Safe because `picture.inner.context` represents a valid `VAContext` and `image`
-                // represents a valid `VAImage`.
+                // SAFETY: `surface` has a valid `VADisplay` and `image` represents a valid
+                // `VAImage`.
                 unsafe {
                     bindings::vaDestroyImage(surface.display().handle(), image.image_id);
                 }
@@ -96,16 +109,16 @@ impl<'a> Image<'a> {
     ///
     /// `visible_rect` is the visible rectangle inside `surface` that we want to access.
     pub fn derive_from<D: SurfaceMemoryDescriptor>(
-        surface: &'a Surface<D>,
+        surface: &'a mut Surface<D>,
         visible_rect: (u32, u32),
     ) -> Result<Self, VaError> {
         // An all-zero byte-pattern is a valid initial value for `VAImage`.
         let mut image: bindings::VAImage = Default::default();
 
-        // Safe because `self` has a valid display handle and ID.
-        va_check(unsafe {
-            bindings::vaDeriveImage(surface.display().handle(), surface.id(), &mut image)
-        })?;
+        // SAFETY: `surface` has a valid display handle and ID.
+        unsafe {
+            va_check!(bindings::vaDeriveImage(surface.display().handle(), surface.id(), &mut image))
+        }?;
 
         Self::new(surface, image, true, visible_rect)
     }
@@ -118,7 +131,7 @@ impl<'a> Image<'a> {
     /// `coded_resolution`, meaning the data can be scaled if `coded_resolution` and `visible_rect`
     /// differ.
     pub fn create_from<D: SurfaceMemoryDescriptor>(
-        surface: &'a Surface<D>,
+        surface: &'a mut Surface<D>,
         mut format: bindings::VAImageFormat,
         coded_resolution: (u32, u32),
         visible_rect: (u32, u32),
@@ -127,21 +140,21 @@ impl<'a> Image<'a> {
         let mut image: bindings::VAImage = Default::default();
         let dpy = surface.display().handle();
 
-        // Safe because `dpy` is a valid display handle.
-        va_check(unsafe {
-            bindings::vaCreateImage(
+        // SAFETY: `dpy` is a valid display handle.
+        unsafe {
+            va_check!(bindings::vaCreateImage(
                 dpy,
                 &mut format,
                 coded_resolution.0 as i32,
                 coded_resolution.1 as i32,
                 &mut image,
-            )
-        })?;
+            ))
+        }?;
 
-        // Safe because `dpy` is a valid display handle, `picture.surface` is a valid VASurface and
-        // `image` is a valid `VAImage`.
-        match va_check(unsafe {
-            bindings::vaGetImage(
+        // SAFETY: `dpy` is a valid display handle, `surface` is a valid VASurface, and `image` is
+        // a valid `VAImage`.
+        match unsafe {
+            va_check!(bindings::vaGetImage(
                 dpy,
                 surface.id(),
                 0,
@@ -149,12 +162,12 @@ impl<'a> Image<'a> {
                 coded_resolution.0,
                 coded_resolution.1,
                 image.image_id,
-            )
-        }) {
+            ))
+        } {
             Ok(()) => Self::new(surface, image, false, visible_rect),
 
             Err(e) => {
-                // Safe because `image` is a valid `VAImage`.
+                // SAFETY: `image` is a valid `VAImage`.
                 unsafe {
                     bindings::vaDestroyImage(dpy, image.image_id);
                 }
@@ -204,9 +217,8 @@ impl<'a> AsMut<[u8]> for Image<'a> {
 impl<'a> Drop for Image<'a> {
     fn drop(&mut self) {
         if !self.derived && self.dirty {
-            // Safe because `picture.inner.context` represents a valid `VAContext`,
-            // `picture.surface` represents a valid `VASurface` and `image` represents a valid
-            // `VAImage`.
+            // SAFETY: `self.display` is a valid `VADisplay`, `self.surface_id` is a valid
+            // `VASurfaceID`, and `self.image` represents a valid `VAImage`.
             unsafe {
                 bindings::vaPutImage(
                     self.display.handle(),
@@ -224,11 +236,10 @@ impl<'a> Drop for Image<'a> {
             }
         }
 
+        // SAFETY: The buffer was mapped in `Image::new`, so `self.image.buf` is a valid
+        // `VABufferID`, and `self.image` represents a valid `VAImage`.
         unsafe {
-            // Safe since the buffer is mapped in `Image::new`, so `self.image.buf` points to a
-            // valid `VABufferID`.
             bindings::vaUnmapBuffer(self.display.handle(), self.image.buf);
-            // Safe since `self.image` represents a valid `VAImage`.
             bindings::vaDestroyImage(self.display.handle(), self.image.image_id);
         }
     }

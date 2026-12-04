@@ -30,20 +30,99 @@ use std::rc::Rc;
 
 use log::error;
 
-use crate::bindings;
-use crate::va_check;
 use crate::Context;
 use crate::VaError;
+use crate::bindings;
+use crate::va_check;
 
 /// Wrapper type representing a buffer created with `vaCreateBuffer`.
 pub struct Buffer {
     context: Rc<Context>,
     id: bindings::VABufferID,
+    type_: bindings::VABufferType::Type,
+    /// Size in bytes of a buffer created with [`Context::create_slice_data_buffer_with_capacity`],
+    /// `None` for every other buffer.
+    capacity: Option<usize>,
+    /// Resources that must stay alive until `Buffer` is dropped. Populated only for specific
+    /// `BufferType` variants. See `BufferBackingData`.
+    _backing_data: Option<Box<BufferBackingData>>,
 }
 
 impl Buffer {
+    /// Creates a slice data buffer of `capacity` bytes without initial contents. This is just a
+    /// helper for [`Context::create_slice_data_buffer_with_capacity`].
+    pub(crate) fn new_slice_data_with_capacity(
+        context: Rc<Context>,
+        capacity: usize,
+    ) -> Result<Self, VaError> {
+        let mut buffer_id = 0;
+        let buffer_type = bindings::VABufferType::VASliceDataBufferType;
+
+        // SAFETY: `context` represents a valid `VAContext`, and passing a null data pointer
+        // asks the driver to allocate the buffer without copying anything into it.
+        unsafe {
+            va_check!(bindings::vaCreateBuffer(
+                context.display().handle(),
+                context.id(),
+                buffer_type,
+                capacity as u32,
+                1,
+                std::ptr::null_mut(),
+                &mut buffer_id,
+            ))?;
+        }
+
+        Ok(Self {
+            context,
+            id: buffer_id,
+            type_: buffer_type,
+            capacity: Some(capacity),
+            _backing_data: None,
+        })
+    }
+
+    /// Returns the size in bytes of a buffer created with
+    /// [`Context::create_slice_data_buffer_with_capacity`], and `None` for every other buffer.
+    pub fn capacity(&self) -> Option<usize> {
+        self.capacity
+    }
+
+    /// Copies `data` to the start of a buffer created with
+    /// [`Context::create_slice_data_buffer_with_capacity`], so that the same buffer can be
+    /// submitted again without a `vaCreateBuffer` call per frame. Bytes past `data.len()` keep
+    /// their previous contents.
+    ///
+    /// Fails if `data` does not fit in the buffer, or if the buffer was not created with
+    /// [`Context::create_slice_data_buffer_with_capacity`].
+    pub fn write_slice_data(&mut self, data: &[u8]) -> Result<(), VaError> {
+        if !self.capacity.is_some_and(|capacity| data.len() <= capacity) {
+            // The constant is non-zero, so the conversion cannot fail.
+            return Err(VaError::non_va_func(
+                std::num::NonZeroI32::new(bindings::VA_STATUS_ERROR_INVALID_PARAMETER as i32)
+                    .unwrap(),
+            ));
+        }
+
+        let mut addr = std::ptr::null_mut();
+
+        // SAFETY: `self` represents a valid buffer and `addr` is a valid out pointer.
+        unsafe {
+            va_check!(bindings::vaMapBuffer(self.context.display().handle(), self.id, &mut addr))?;
+        }
+
+        // SAFETY: The mapping is as long as the buffer's capacity, which is at least
+        // `data.len()`, and it cannot overlap the borrowed `data`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), addr as *mut u8, data.len());
+        }
+
+        // SAFETY: `self` represents a valid, currently mapped buffer.
+        unsafe { va_check!(bindings::vaUnmapBuffer(self.context.display().handle(), self.id)) }
+    }
+
     /// Creates a new buffer by wrapping a `vaCreateBuffer` call. This is just a helper for
-    /// [`Context::create_buffer`].
+    /// [`Context::create_buffer`]. For buffer types whose C structs contain pointers to
+    /// sub-allocations, `Buffer` retains those resources until `Buffer` is dropped.
     pub(crate) fn new(context: Rc<Context>, mut type_: BufferType) -> Result<Self, VaError> {
         let mut buffer_id = 0;
 
@@ -60,112 +139,112 @@ impl Buffer {
 
         let (ptr, size) = match type_ {
             BufferType::PictureParameter(ref mut picture_param) => match picture_param {
-                PictureParameter::MPEG2(ref mut wrapper) => (
+                PictureParameter::MPEG2(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::VP8(ref mut wrapper) => (
+                PictureParameter::VP8(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::VP9(ref mut wrapper) => (
+                PictureParameter::VP9(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::H264(ref mut wrapper) => (
+                PictureParameter::H264(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::HEVC(ref mut wrapper) => (
+                PictureParameter::HEVC(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::HEVCRext(ref mut wrapper) => (
+                PictureParameter::HEVCRext(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::HEVCScc(ref mut wrapper) => (
+                PictureParameter::HEVCScc(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::AV1(ref mut wrapper) => (
+                PictureParameter::AV1(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::JPEGBaseline(ref mut wrapper) => (
+                PictureParameter::JPEGBaseline(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                PictureParameter::EncJPEG(ref mut wrapper) => (
+                PictureParameter::EncJPEG(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
             },
 
             BufferType::SliceParameter(ref mut slice_param) => match slice_param {
-                SliceParameter::MPEG2(ref mut wrapper) => (
+                SliceParameter::MPEG2(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                SliceParameter::VP8(ref mut wrapper) => (
+                SliceParameter::VP8(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                SliceParameter::VP9(ref mut wrapper) => (
+                SliceParameter::VP9(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                SliceParameter::H264(ref mut wrapper) => (
+                SliceParameter::H264(wrapper) => (
                     wrapper.inner_mut().as_mut_ptr() as *mut std::ffi::c_void,
                     std::mem::size_of::<bindings::VASliceParameterBufferH264>(),
                 ),
-                SliceParameter::HEVC(ref mut wrapper) => (
+                SliceParameter::HEVC(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                SliceParameter::HEVCRext(ref mut wrapper) => (
+                SliceParameter::HEVCRext(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                SliceParameter::AV1(ref mut wrapper) => (
+                SliceParameter::AV1(wrapper) => (
                     wrapper.inner_mut().as_mut_ptr() as *mut std::ffi::c_void,
                     std::mem::size_of::<bindings::VASliceParameterBufferAV1>(),
                 ),
-                SliceParameter::JPEGBaseline(ref mut wrapper) => (
+                SliceParameter::JPEGBaseline(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                SliceParameter::EncJpeg(ref mut wrapper) => (
+                SliceParameter::EncJpeg(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
             },
 
             BufferType::IQMatrix(ref mut iq_matrix) => match iq_matrix {
-                IQMatrix::MPEG2(ref mut wrapper) => (
+                IQMatrix::MPEG2(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                IQMatrix::VP8(ref mut wrapper) => (
+                IQMatrix::VP8(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                IQMatrix::H264(ref mut wrapper) => (
+                IQMatrix::H264(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                IQMatrix::HEVC(ref mut wrapper) => (
+                IQMatrix::HEVC(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                IQMatrix::JPEGBaseline(ref mut wrapper) => (
+                IQMatrix::JPEGBaseline(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
             },
 
             BufferType::HuffmanTable(ref mut huffman_table) => match huffman_table {
-                HuffmanTable::JPEGBaseline(ref mut wrapper) => (
+                HuffmanTable::JPEGBaseline(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
@@ -181,68 +260,68 @@ impl Buffer {
             }
 
             BufferType::EncSequenceParameter(ref mut seq_param) => match seq_param {
-                EncSequenceParameter::H264(ref mut wrapper) => (
+                EncSequenceParameter::H264(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncSequenceParameter::HEVC(ref mut wrapper) => (
+                EncSequenceParameter::HEVC(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncSequenceParameter::VP8(ref mut wrapper) => (
+                EncSequenceParameter::VP8(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncSequenceParameter::VP9(ref mut wrapper) => (
+                EncSequenceParameter::VP9(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncSequenceParameter::AV1(ref mut wrapper) => (
+                EncSequenceParameter::AV1(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
             },
 
             BufferType::EncPictureParameter(ref mut picture_param) => match picture_param {
-                EncPictureParameter::H264(ref mut wrapper) => (
+                EncPictureParameter::H264(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncPictureParameter::HEVC(ref mut wrapper) => (
+                EncPictureParameter::HEVC(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncPictureParameter::VP8(ref mut wrapper) => (
+                EncPictureParameter::VP8(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncPictureParameter::VP9(ref mut wrapper) => (
+                EncPictureParameter::VP9(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncPictureParameter::AV1(ref mut wrapper) => (
+                EncPictureParameter::AV1(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
             },
 
             BufferType::EncSliceParameter(ref mut slice_param) => match slice_param {
-                EncSliceParameter::H264(ref mut wrapper) => (
+                EncSliceParameter::H264(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncSliceParameter::HEVC(ref mut wrapper) => (
+                EncSliceParameter::HEVC(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncSliceParameter::AV1(ref mut wrapper) => (
+                EncSliceParameter::AV1(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
             },
 
             BufferType::EncMacroblockParameterBuffer(ref mut mb_param) => match mb_param {
-                EncMacroblockParameterBuffer::H264(ref mut wrapper) => (
+                EncMacroblockParameterBuffer::H264(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
@@ -251,35 +330,35 @@ impl Buffer {
             BufferType::EncCodedBuffer(size) => (std::ptr::null_mut(), size),
 
             BufferType::EncMiscParameter(ref mut enc_misc_param) => match enc_misc_param {
-                EncMiscParameter::FrameRate(ref mut wrapper) => (
+                EncMiscParameter::FrameRate(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncMiscParameter::RateControl(ref mut wrapper) => (
+                EncMiscParameter::RateControl(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncMiscParameter::MaxSliceSize(ref mut wrapper) => (
+                EncMiscParameter::MaxSliceSize(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncMiscParameter::MaxFrameSize(ref mut wrapper) => (
+                EncMiscParameter::MaxFrameSize(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncMiscParameter::SkipFrame(ref mut wrapper) => (
+                EncMiscParameter::SkipFrame(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncMiscParameter::HRD(ref mut wrapper) => (
+                EncMiscParameter::HRD(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncMiscParameter::QualityLevel(ref mut wrapper) => (
+                EncMiscParameter::QualityLevel(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
-                EncMiscParameter::Quantization(ref mut wrapper) => (
+                EncMiscParameter::Quantization(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
@@ -289,7 +368,7 @@ impl Buffer {
                 std::mem::size_of_val(proc_pipeline_param.inner_mut()),
             ),
             BufferType::QMatrix(ref mut q_matrix) => match q_matrix {
-                QMatrix::JPEG(ref mut wrapper) => (
+                QMatrix::JPEG(wrapper) => (
                     wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                     std::mem::size_of_val(wrapper.inner_mut()),
                 ),
@@ -298,30 +377,54 @@ impl Buffer {
                 wrapper.inner_mut() as *mut _ as *mut std::ffi::c_void,
                 std::mem::size_of_val(wrapper.inner_mut()),
             ),
-
             BufferType::EncPackedHeaderData(ref data) => {
                 (data.as_ptr() as *mut std::ffi::c_void, data.len())
             }
+            BufferType::EncryptionParameters(ref mut c_param) => {
+                (c_param as *mut _ as *mut std::ffi::c_void, std::mem::size_of_val(c_param))
+            }
+            BufferType::ProtectedSliceDataBuffer(ref mut data) => {
+                (data.as_mut_ptr() as *mut std::ffi::c_void, data.len())
+            }
+            #[cfg(feature = "intel-protected-content-headers")]
+            BufferType::CencStatusParameterBuffer(ref mut c_param) => {
+                (c_param as *mut _ as *mut std::ffi::c_void, std::mem::size_of_val(c_param))
+            }
         };
 
-        // Safe because `self` represents a valid `VAContext`. `ptr` and `size` are also ensured to
+        let buffer_type = type_.inner();
+
+        // SAFETY: `context` represents a valid `VAContext`. `ptr` and `size` are also ensured to
         // be correct, as `ptr` is just a cast to `*c_void` from a Rust struct, and `size` is
         // computed from `std::mem::size_of_val`.
-        va_check(unsafe {
-            bindings::vaCreateBuffer(
+        unsafe {
+            va_check!(bindings::vaCreateBuffer(
                 context.display().handle(),
                 context.id(),
-                type_.inner(),
+                buffer_type,
                 size as u32,
                 nb_elements as u32,
                 ptr,
                 &mut buffer_id,
-            )
-        })?;
+            ))?;
+        }
+
+        let backing_data = match type_ {
+            BufferType::ProcPipelineParameter(proc_pipeline_param) => {
+                Some(Box::new(BufferBackingData::ProcPipelineParameter(proc_pipeline_param)))
+            }
+            BufferType::PictureParameter(PictureParameter::AV1(picture_param)) => {
+                Some(Box::new(BufferBackingData::PictureParameterAV1(picture_param)))
+            }
+            _ => None,
+        };
 
         Ok(Self {
             context,
             id: buffer_id,
+            type_: buffer_type,
+            capacity: None,
+            _backing_data: backing_data,
         })
     }
 
@@ -367,6 +470,7 @@ impl Buffer {
 
         let nb_elements = 1;
 
+        let buffer_type = type_.inner();
         let (ptr, size) = match type_ {
             BorrowedBufferType::SliceData(data) => {
                 (data.as_ptr() as *mut std::ffi::c_void, data.len())
@@ -379,39 +483,49 @@ impl Buffer {
             }
         };
 
-        // Safe because `self` represents a valid `VAContext`. `ptr` and `size` are also ensured to
+        // SAFETY: `context` represents a valid `VAContext`. `ptr` and `size` are also ensured to
         // be correct.
-        va_check(unsafe {
-            bindings::vaCreateBuffer(
+        unsafe {
+            va_check!(bindings::vaCreateBuffer(
                 context.display().handle(),
                 context.id(),
-                type_.inner(),
+                buffer_type,
                 size as u32,
                 nb_elements as u32,
                 ptr,
                 &mut buffer_id,
-            )
-        })?;
+            ))?;
+        }
 
-        Ok(Self {
-            context,
-            id: buffer_id,
-        })
+        Ok(Self { context, id: buffer_id, type_: buffer_type, capacity: None, _backing_data: None })
+    }
+
+    /// Returns the VA buffer type of this buffer.
+    pub fn buffer_type(&self) -> bindings::VABufferType::Type {
+        self.type_
     }
 }
 
 impl Drop for Buffer {
     fn drop(&mut self) {
-        // Safe because `self` represents a valid buffer, created with
-        // vaCreateBuffers.
-        let status = va_check(unsafe {
-            bindings::vaDestroyBuffer(self.context.display().handle(), self.id)
-        });
+        // SAFETY: `self` represents a valid buffer created with `vaCreateBuffer`.
+        let status = unsafe {
+            va_check!(bindings::vaDestroyBuffer(self.context.display().handle(), self.id,))
+        };
 
-        if status.is_err() {
-            error!("vaDestroyBuffer failed: {}", status.unwrap_err());
+        if let Err(e) = status {
+            error!("vaDestroyBuffer failed: {e}");
         }
     }
+}
+
+#[allow(dead_code, reason = "Retain data until Buffer::drop")]
+enum BufferBackingData {
+    /// The backing data for ProcPipelineParameterBuffer.
+    ProcPipelineParameter(proc_pipeline::ProcPipelineParameterBuffer),
+    /// The backing data for PictureParameterBufferAV1.
+    PictureParameterAV1(av1::PictureParameterBufferAV1),
+    // TODO(b/591953689): Add VAEncryptionParameters.
 }
 
 /// Abstraction over `VABufferType`s.
@@ -448,6 +562,14 @@ pub enum BufferType {
     EncPackedHeaderParameter(EncPackedHeaderParameter),
     /// Abstraction over `VAEncPackedHeaderDataBufferType`.
     EncPackedHeaderData(Vec<u8>),
+    /// Abstraction over `VAEncryptionParameters`
+    EncryptionParameters(bindings::VAEncryptionParameters),
+    /// Abstraction over `VAProtectedSliceDataBufferType`.
+    ProtectedSliceDataBuffer(Vec<u8>),
+    /// Abstraction over `VACencStatusParameters`.
+    /// The structure is defined in the intel downstream header.
+    #[cfg(feature = "intel-protected-content-headers")]
+    CencStatusParameterBuffer(bindings::VACencStatusParameters),
 }
 
 impl BufferType {
@@ -493,6 +615,17 @@ impl BufferType {
 
             BufferType::EncPackedHeaderData(_) => {
                 bindings::VABufferType::VAEncPackedHeaderDataBufferType
+            }
+
+            BufferType::EncryptionParameters(_) => {
+                bindings::VABufferType::VAEncryptionParameterBufferType
+            }
+            BufferType::ProtectedSliceDataBuffer(_) => {
+                bindings::VABufferType::VAProtectedSliceDataBufferType
+            }
+            #[cfg(feature = "intel-protected-content-headers")]
+            BufferType::CencStatusParameterBuffer(_) => {
+                bindings::VACencStatusParameterBufferType as bindings::VABufferType::Type
             }
         }
     }
@@ -615,19 +748,24 @@ pub enum EncMacroblockParameterBuffer {
 }
 
 /// Wrapper type representing a buffer created with `vaCreateBuffer` with VAEncCodedBufferType.
-pub struct EncCodedBuffer(Buffer);
+pub struct EncCodedBuffer {
+    buffer: Buffer,
+    size: usize,
+}
 
 impl EncCodedBuffer {
     pub(crate) fn new(context: Rc<Context>, size: usize) -> Result<Self, VaError> {
-        Ok(Self(Buffer::new(
-            context,
-            BufferType::EncCodedBuffer(size),
-        )?))
+        Ok(Self { buffer: Buffer::new(context, BufferType::EncCodedBuffer(size))?, size })
     }
 
     /// Convenience function to return buffer's `VABufferID`.
     pub fn id(&self) -> bindings::VABufferID {
-        self.0.id
+        self.buffer.id
+    }
+
+    /// Returns the size of the buffer in bytes.
+    pub fn size(&self) -> usize {
+        self.size
     }
 }
 
@@ -650,17 +788,26 @@ impl<'p> MappedCodedBuffer<'p> {
         let mut addr = std::ptr::null_mut();
         let mut segments = Vec::new();
 
-        va_check(unsafe {
-            bindings::vaMapBuffer(buffer.0.context.display().handle(), buffer.id(), &mut addr)
-        })?;
+        // SAFETY: `buffer` holds a valid `VABufferID` and `addr` is a valid out pointer.
+        unsafe {
+            va_check!(bindings::vaMapBuffer(
+                buffer.buffer.context.display().handle(),
+                buffer.id(),
+                &mut addr
+            ))?
+        };
 
         while !addr.is_null() {
+            // SAFETY: `addr` is non-null and points to a `VACodedBufferSegment` returned by
+            // `vaMapBuffer` (or linked via `segment.next`) that stays valid while mapped.
             let segment: &bindings::VACodedBufferSegment =
                 unsafe { &*(addr as *const bindings::VACodedBufferSegment) };
 
             let size = segment.size;
             let buf = segment.buf;
 
+            // SAFETY: `buf` and `size` describe a valid byte slice provided by the VA-API driver
+            // for the mapped coded buffer segment, which remains mapped until `Self` is dropped.
             let buf = unsafe { std::slice::from_raw_parts(buf as *mut u8, size as usize) };
 
             segments.push(MappedCodedSegment {
@@ -675,25 +822,37 @@ impl<'p> MappedCodedBuffer<'p> {
         Ok(Self { segments, buffer })
     }
 
-    /// Returns the iterator over segments
-    pub fn iter(&self) -> impl Iterator<Item = &MappedCodedSegment<'p>> {
+    /// Returns an iterator over the segments.
+    ///
+    /// The returned iterator and the yielded `&[u8]` slices are bound to the lifetime of `&self`
+    /// to ensure they do not outlive this `MappedCodedBuffer` (which unmaps the underlying memory
+    /// when dropped).
+    pub fn iter<'a>(&'a self) -> impl Iterator<Item = &'a MappedCodedSegment<'a>> {
         self.segments.iter()
     }
 
-    /// Returns the segments of mapped coded buffers.
-    pub fn segments(&self) -> &Vec<MappedCodedSegment<'p>> {
+    /// Returns the mapped coded segments.
+    ///
+    /// The returned reference and the underlying `&[u8]` buffers inside the segments are bound to
+    /// the lifetime of `&self` to ensure they do not outlive this `MappedCodedBuffer` (which
+    /// unmaps the underlying memory when dropped).
+    pub fn segments<'a>(&'a self) -> &'a Vec<MappedCodedSegment<'a>> {
         &self.segments
     }
 }
 
 impl<'p> Drop for MappedCodedBuffer<'p> {
     fn drop(&mut self) {
-        let status = va_check(unsafe {
-            bindings::vaUnmapBuffer(self.buffer.0.context.display().handle(), self.buffer.id())
-        });
+        // SAFETY: `self.buffer` holds a valid, currently mapped `VABufferID`.
+        let status = unsafe {
+            va_check!(bindings::vaUnmapBuffer(
+                self.buffer.buffer.context.display().handle(),
+                self.buffer.id(),
+            ))
+        };
 
-        if status.is_err() {
-            error!("vaUnmapBuffer failed: {}", status.unwrap_err());
+        if let Err(e) = status {
+            error!("vaUnmapBuffer failed: {e}");
         }
     }
 }
